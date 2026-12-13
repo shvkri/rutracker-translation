@@ -1,6 +1,6 @@
 # RuTracker Hybrid EN
 
-A userscript that translates [RuTracker](https://rutracker.org) (`rutracker.org`, `rutracker.net`, `rutracker.nl`) from Russian to English: the homepage category tree, forum pages, torrent pages, tracker search, user profiles, groups, private messages, torrent descriptions, forum posts, and dynamically loaded spoilers.
+A userscript that translates [RuTracker](https://rutracker.org) from Russian to English: the homepage category tree, forum pages, torrent pages, tracker search, user profiles, groups, private messages, torrent descriptions, forum posts, and dynamically loaded spoilers.
 
 Forked from [L-at-nnes/rutracker-traduction](https://github.com/L-at-nnes/rutracker-traduction). Unlike the upstream static-dictionary approach, this fork pairs a curated offline UI dictionary with a cached real-time fallback so new categories, posts, and dynamic elements are never left in Russian. Usernames and pure-English titles are left alone.
 
