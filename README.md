@@ -19,7 +19,7 @@ Forked from [L-at-nnes/rutracker-traduction](https://github.com/L-at-nnes/rutrac
 ## Install
 
 1. Install a userscript manager — [Tampermonkey](https://www.tampermonkey.net/) or [Violentmonkey](https://violentmonkey.github.io/) both work.
-2. Click **[rutracker-en.user.js](https://raw.githubusercontent.com/shvkri/rutracker_translation/main/rutracker-en.user.js)** — your userscript manager should pick it up and prompt you to install it.
+2. Click **[rutracker-en.user.js](https://raw.githubusercontent.com/shvkri/rutracker-translation/main/rutracker-en.user.js)** — your userscript manager should pick it up and prompt you to install it.
 3. Disable your browser's built-in translator on RuTracker (e.g., in Firefox: click the translate icon in the address bar → **Never translate this site**) so it doesn't conflict with the script.
 
 The script auto-updates from this same URL, so once installed you'll get new translations and fixes without reinstalling.
@@ -42,3 +42,10 @@ Toggle behavior in the `CONFIG` block near the top of `rutracker-en.user.js`:
 - `translatePosts` (`true`) — translate torrent descriptions, comments, and spoilers
 - `translateTitles` (`true`) — translate Russian parts of topic/torrent titles (pure English titles stay untouched)
 - `translateUsernames` (`false`) — leave Russian usernames untranslated
+
+## Found something wrong or missing?
+
+Curated UI labels live in `UI_DICT` at the top of the script, while everything else falls back to machine translation.
+
+- Open an issue if a UI label reads awkwardly, breaks capitalization, or gets mistranslated by the fallback.
+- Better yet, open a pull request — `UI_DICT` is a plain JS object, so adding or fixing an entry overrides the fallback everywhere immediately.
