@@ -1,22 +1,18 @@
 // ==UserScript==
-// @name         RuTracker EN
-// @namespace    rutracker-en-translator
-// @version      1.0.16
-// @description  Translates RuTracker's category tree, tracker search UI, torrent pages and profile pages from Russian to English
-// @author       L-at-nnes
-// @match        *://rutracker.org/forum/index.php*
-// @match        *://rutracker.org/forum/tracker.php*
-// @match        *://rutracker.org/forum/profile.php*
-// @match        *://rutracker.org/forum/viewforum.php*
-// @match        *://rutracker.org/forum/viewtopic.php*
-// @match        *://rutracker.org/forum/search.php*
-// @match        *://rutracker.org/forum/privmsg.php*
-// @match        *://rutracker.org/forum/posting.php*
-// @match        *://rutracker.org/forum/groupcp.php*
-// @run-at       document-end
-// @grant        none
-// @downloadURL  https://raw.githubusercontent.com/L-at-nnes/rutracker-traduction/main/rutracker-en.user.js
-// @updateURL    https://raw.githubusercontent.com/L-at-nnes/rutracker-traduction/main/rutracker-en.user.js
+// @name         RuTracker Hybrid EN
+// @namespace    https://github.com/YOUR_USERNAME/YOUR_REPO
+// @version      2.2.0
+// @description  Instant English translation for RuTracker UI, categories, posts, and dynamic spoilers using a curated dictionary + cached real-time fallback.
+// @author       YOUR_USERNAME (forked from L-at-nnes)
+// @homepageURL  https://github.com/YOUR_USERNAME/YOUR_REPO
+// @match        *://rutracker.org/forum/*
+// @match        *://rutracker.net/forum/*
+// @match        *://rutracker.nl/forum/*
+// @grant        GM_xmlhttpRequest
+// @connect      translate.googleapis.com
+// @downloadURL  https://raw.githubusercontent.com/shvkri/rutracker_translation/main/rutracker-en.user.js
+// @updateURL    https://raw.githubusercontent.com/shvkri/rutracker_translation/main/rutracker-en.user.js
+// @run-at       document-start
 // ==/UserScript==
 
 (function () {
