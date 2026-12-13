@@ -1,13 +1,11 @@
 // ==UserScript==
 // @name         RuTracker Hybrid EN
 // @namespace    https://github.com/shvkri/rutracker-translation
-// @version      2.2.0
+// @version      2.2.1
 // @description  Instant English translation for RuTracker UI, categories, posts, and dynamic spoilers using a curated dictionary + cached real-time fallback.
 // @author       shvkri (forked from L-at-nnes)
 // @homepageURL  https://github.com/shvkri/rutracker-translation
 // @match        *://rutracker.org/forum/*
-// @match        *://rutracker.net/forum/*
-// @match        *://rutracker.nl/forum/*
 // @grant        GM_xmlhttpRequest
 // @connect      translate.googleapis.com
 // @downloadURL  https://raw.githubusercontent.com/shvkri/rutracker-translation/main/rutracker-en.user.js
