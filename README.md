@@ -1,55 +1,53 @@
-# RuTracker EN
+# RuTracker Hybrid EN
 
-A userscript that translates [RuTracker](https://rutracker.org)'s interface from Russian to English: the homepage category tree, forum pages, torrent pages, the tracker search page, user profiles, groups, private messages and more.
+A userscript that translates [RuTracker](https://rutracker.org) (`rutracker.org`, `rutracker.net`, `rutracker.nl`) from Russian to English: the homepage category tree, forum pages, torrent pages, tracker search, user profiles, groups, private messages, torrent descriptions, forum posts, and dynamically loaded spoilers.
 
-Torrent titles, topic titles, and usernames are left alone — only the site's own UI and category names get translated.
-
-<br>
-
-<p align="center">
-  <img src="https://jmcrafter26.github.io/badges/available/fmhy/cozy.svg" alt="FMHY">
-</p>
+Forked from [L-at-nnes/rutracker-traduction](https://github.com/L-at-nnes/rutracker-traduction). Unlike the upstream static-dictionary approach, this fork pairs a curated offline UI dictionary with a cached real-time fallback so new categories, posts, and dynamic elements are never left in Russian. Usernames and pure-English titles are left alone.
 
 ## What it translates
 
-- **Homepage (`index.php`)** — the full forum category tree, sidebar boxes, news, footer
-- **Tracker (`tracker.php`)** — the "go to category" tree, sort/filter options, results table
-- **Profiles (`profile.php`)** — role, rank, stats, contacts, restrictions; works on any user's profile
-- **Forum pages (`viewforum.php`)** — subforum names and descriptions, table headers
-- **Torrent pages (`viewtopic.php`)** — stats banner, download/magnet buttons, compare box, display options, post dates
+- **Homepage (`index.php`)** — the full forum category tree (including seasonal sections), sidebar boxes, news, footer
+- **Tracker (`tracker.php`)** — the "Go to category" tree, sort/filter options, results table
+- **Torrent pages (`viewtopic.php`)** — stats banner, download/magnet buttons, release template fields (`Release year`, `Genre`, `System requirements`, `Crack`, etc.), descriptions, comments, spoilers, and AJAX file lists
+- **Forum pages (`viewforum.php`)** — subforum names and descriptions, table headers, topic titles
+- **Profiles (`profile.php`)** — role, rank, stats, contacts, profile edit form, country list
 - **Forum search and wishlist (`search.php`)** — search form, "Future downloads" list
 - **Private messages (`privmsg.php`) and editor (`posting.php`)** — folders, compose form, formatting toolbar
 - **Groups (`groupcp.php`)** — group names
-- **Profile editing** — form labels and the country list
 - Dates (`23-Сен` → `23-Sep`) and relative durations (`1 год 2 месяца` → `1 year 2 months`)
 
 ## Install
 
 1. Install a userscript manager — [Tampermonkey](https://www.tampermonkey.net/) or [Violentmonkey](https://violentmonkey.github.io/) both work.
-2. Click **[rutracker-en.user.js](https://raw.githubusercontent.com/L-at-nnes/rutracker-traduction/main/rutracker-en.user.js)** — your userscript manager should pick it up and prompt you to install it.
+2. Click **[rutracker-en.user.js](https://raw.githubusercontent.com/shvkri/rutracker_translation/main/rutracker-en.user.js)** — your userscript manager should pick it up and prompt you to install it.
+3. Disable your browser's built-in translator on RuTracker (e.g., in Firefox: click the translate icon in the address bar → **Never translate this site**) so it doesn't conflict with the script.
 
 The script auto-updates from this same URL, so once installed you'll get new translations and fixes without reinstalling.
 
 ## How it works
 
-The script walks the page's text nodes and swaps any Russian string it recognizes for its English translation, using dictionaries defined at the top of the file:
+The script runs at `document-start` and translates text nodes as the page streams in, using two stages:
 
-- `UI_DICT` — navigation, search form, profile labels, footer (~270 entries)
-- `CATEGORY_DICT` — the full forum category tree (~1300 entries)
-- `EXTRA_DICT` — subforum names, descriptions and table UI of forum pages
-- `TOPIC_DICT` — torrent page, wishlist, messages, search and editor strings
-- `PROFILE_DICT` — profile edit form and country list
-- `GROUP_DICT` — user group names
+1. **Offline dictionary & rules (0 ms)** — `UI_DICT` handles core navigation, tracker controls, torrent jargon, and common release template headers with consistent capitalization. Extra regex rules cover Russian month abbreviations, relative durations, and count prefixes like `Search results: 500`.
+2. **Prioritized real-time fallback with caching** — anything still containing Cyrillic is batch-translated via Google Translate's `gtx` endpoint (no API key required). Visible UI and search results translate first; off-screen category dropdowns run in the background, and long forum posts translate lazily as you scroll (`IntersectionObserver`).
 
-Matching is exact, on the whole trimmed string. Anything not in the dictionary is left untouched, which is why torrent and topic titles never need special-casing to stay in Russian.
+Strings up to 400 characters (categories, subforums, labels) are saved in `localStorage` (capped at 8,000 entries, ~1–2 MB max) so repeat page loads and browser restarts render in English immediately without extra requests. Longer posts stay in memory for the current tab only.
 
-A few extra rules cover text that mixes a label with dynamic data: Russian month abbreviations, relative durations, and count prefixes like "Search results: 500".
+A small floating control in the bottom-right corner lets you toggle between English and original Russian (UK / Russia flags) without reloading, or clear the saved cache (hover the trash icon to see the current entry count).
+
+## Configuration
+
+Toggle behavior in the `CONFIG` block near the top of `rutracker-en.user.js`:
+
+- `translatePosts` (`true`) — translate torrent descriptions, comments, and spoilers
+- `translateTitles` (`true`) — translate Russian parts of topic/torrent titles (pure English titles stay untouched)
+- `translateUsernames` (`false`) — leave Russian usernames untranslated
 
 ## Found something wrong or missing?
 
-RuTracker has a lot of subforums, and part of the category dictionary was machine-translated, so a handful of the more obscure ones read awkwardly or got missed.
+Curated UI labels live in `UI_DICT` at the top of the script, while everything else falls back to machine translation.
 
-- Open an issue with the string that's wrong or missing.
-- Better yet, open a pull request. Both dictionaries are plain JS objects, one entry per line, sorted alphabetically — find the Russian key and fix the English value, or add a new line if it's missing.
+- Open an issue if a UI label reads awkwardly, breaks capitalization, or gets mistranslated by the fallback.
+- Better yet, open a pull request — `UI_DICT` is a plain JS object, so adding or fixing an entry overrides the fallback everywhere immediately.
 
 If this is useful to you, a star helps other people find it.
