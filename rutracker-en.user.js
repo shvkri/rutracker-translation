@@ -1,10 +1,10 @@
 // ==UserScript==
 // @name         RuTracker Hybrid EN
-// @namespace    https://github.com/YOUR_USERNAME/YOUR_REPO
+// @namespace    https://github.com/shvkri/rutracker_translation
 // @version      2.2.0
 // @description  Instant English translation for RuTracker UI, categories, posts, and dynamic spoilers using a curated dictionary + cached real-time fallback.
-// @author       YOUR_USERNAME (forked from L-at-nnes)
-// @homepageURL  https://github.com/YOUR_USERNAME/YOUR_REPO
+// @author       shvkri (forked from L-at-nnes)
+// @homepageURL  https://github.com/shvkri/rutracker_translation
 // @match        *://rutracker.org/forum/*
 // @match        *://rutracker.net/forum/*
 // @match        *://rutracker.nl/forum/*
@@ -18,2804 +18,885 @@
 (function () {
   "use strict";
 
+  const CONFIG = {
+    translatePosts: true,      // Torrent descriptions, forum replies, spoilers
+    translateTitles: true,     // Russian parts of torrent/topic titles (pure English untouched)
+    translateUsernames: false, // Keep Russian usernames as-is
+    cacheKey: "rt_hybrid_en_cache_v1",
+    maxCacheEntries: 8000,
+    maxCacheStringLen: 400,
+    highBatchMaxChars: 1400,
+    highBatchMaxItems: 20,
+    lowBatchMaxChars: 3500,
+    lowBatchMaxItems: 50,
+    highConcurrent: 5,
+    lowConcurrent: 2,
+    flushDelayMs: 15,
+  };
+
+  // Inline SVGs (avoids Windows missing country-flag emoji glyphs)
+  const UK_FLAG_SVG =
+    '<svg width="20" height="13" viewBox="0 0 60 30" style="display:block;border-radius:2px">' +
+    '<rect width="60" height="30" fill="#012169"/>' +
+    '<path d="M0,0 L60,30 M60,0 L0,30" stroke="#fff" stroke-width="6"/>' +
+    '<path d="M0,0 L60,30 M60,0 L0,30" stroke="#C8102E" stroke-width="2.5"/>' +
+    '<path d="M30,0 V30 M0,15 H60" stroke="#fff" stroke-width="10"/>' +
+    '<path d="M30,0 V30 M0,15 H60" stroke="#C8102E" stroke-width="6"/>' +
+    "</svg>";
+
+  const RU_FLAG_SVG =
+    '<svg width="20" height="13" viewBox="0 0 60 30" style="display:block;border-radius:2px">' +
+    '<rect width="60" height="10" y="0" fill="#fff"/>' +
+    '<rect width="60" height="10" y="10" fill="#0039A6"/>' +
+    '<rect width="60" height="10" y="20" fill="#D52B1E"/>' +
+    "</svg>";
+
+  const TRASH_ICON_SVG =
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" ' +
+    'stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:block">' +
+    '<path d="M3 6h18"/><path d="M8 6V4h8v2"/>' +
+    '<path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/>' +
+    "</svg>";
+
   // =========================================================================
-  // UI_DICT — navigation, search form, profile fields, footer, top-level
-  // categories. Small and hand-curated: safe to tweak by hand.
+  // CURATED UI + TORRENT TEMPLATE DICTIONARY (0 ms offline translation)
   // =========================================================================
   const UI_DICT = {
-  "Apple": "Apple",
-  "BitTorrent клиенты": "BitTorrent clients",
-  "Duck": "Duck",
-  "FAQ по учёту статистики": "FAQ on stats tracking",
-  "Hi-Res форматы, оцифровки": "Hi-Res Formats, Digitizations",
-  "Telegram-канал": "Telegram channel",
-  "VPN": "VPN",
-  "VPN-сервисы": "VPN Services",
-  "Аватар: нет": "Avatar: none",
-  "Гость": "Guest",
-  "Авто и мото": "Auto & Moto",
-  "Автор": "Author",
-  "Автор раздачи": "Release author",
-  "Авторские раздачи": "Original releases",
-  "Администратор": "Administrator",
-  "Администрация": "Administration",
-  "Антиквар": "Antiquarian",
-  "Антиквары": "Antiquarians",
-  "Архив (Hi-Res форматы, оцифровки)": "Archive (Hi-Res Formats, Digitizations)",
-  "Архив (Общий)": "Archive (General)",
-  "Аудиокниги": "Audiobooks",
-  "Бизнес-форум": "Business Forum",
-  "Блокировка bt, способы обхода и обсуждение": "BT Blocking, Workarounds & Discussion",
-  "Браузерные и клиентские онлайн-игры": "Browser & Client-Based Online Games",
-  "Будущие закачки": "Future downloads",
-  "в duck": "in Duck",
-  "В Google": "In Google",
-  "в google": "in Google",
-  "В подразделах": "In subforums",
-  "Веб-разработка": "Web development",
-  "Видеоуроки": "Video tutorials",
-  "Вопросы по форуму и трекеру": "Forum & Tracker Questions",
-  "Все имеющиеся": "All available",
-  "все темы": "all topics",
-  "Всего": "Total",
-  "Всех разделах": "All sections",
-  "Вход.": "In.",
-  "Входящие": "Inbox",
-  "Вчера": "Yesterday",
-  "Выйти на всех устройствах": "Log out on all devices",
-  "Выход": "Logout",
-  "Главная": "Home",
-  "Группы": "Groups",
-  "Дата рождения:": "Date of birth:",
-  "Джаз и Блюз": "Jazz & Blues",
-  "Джазовая и Блюзовая музыка": "Jazz & Blues Music",
-  "Для общения (Hi-Res, оцифровки)": "Discussion (Hi-Res, Digitizations)",
-  "Для общения пользователей": "For user discussions",
-  "Для общения пользователей других ресурсов": "For users of other resources",
-  "Для правообладателей": "For rightsholders",
-  "Для прессы": "For press",
-  "Для провайдеров": "For providers",
-  "Добавлен": "Added",
-  "Док. фильмы": "Documentaries",
-  "Документалистика и юмор": "Documentaries & Humor",
-  "Донаты": "Donations",
-  "Дополнительно:": "Additional:",
-  "Доска почета!": "Hall of Fame!",
-  "Другие BitTorrent клиенты": "Other BitTorrent clients",
-  "Женский": "Female",
-  "Живых:": "Active:",
-  "за все время": "all time",
-  "за сегодня": "today",
-  "ЗАПРЕЩЕНО": "PROHIBITED",
-  "Зарегистрирован": "Date added",
-  "Зарегистрирован:": "Registered:",
-  "Зарегистрированных пользователей:": "Registered users:",
-  "Заявки, заказы, координация": "Requests, Orders & Coordination",
-  "Звание": "Rank",
-  "Звание:": "Rank:",
-  "Звание:\n\t\t\t\t\t\tнет": "Rank: none",
-  "Игры": "Games",
-  "Игры и развлечения": "Games & Entertainment",
-  "Игры, Программы, КПК": "Games, Software, PDA",
-  "Избранное": "Bookmarks",
-  "Ин. языки": "Foreign languages",
-  "Исходящие": "Outbox",
-  "ИТ": "IT",
-  "Как залить картинку": "How to upload an image",
-  "Как настроить клиент на максимальную скорость": "How to set up your client for maximum speed",
-  "Как перезалить торрент-файл": "How to re-upload a torrent file",
-  "Как пользоваться Поиском": "How to use Search",
-  "Как почистить кеш и куки": "How to clear cache and cookies",
-  "Как создать раздачу": "How to create a torrent",
-  "Как тут качать": "How to download here",
-  "Карта форумов": "Forum map",
-  "Категории": "Categories",
-  "Кино, Видео и TV - помощь по разделу": "Movies, Video & TV - section help",
-  "Кино, Видео и ТВ": "Movies, Video & TV",
-  "Кино, Видео, ТВ": "Movies, Video, TV",
-  "Классическая музыка": "Classical music",
-  "Клиенты под Linux": "Linux clients",
-  "Клипарты": "Clip Art",
-  "Книги": "Books",
-  "Книги и журналы": "Books & Magazines",
-  "Книги, Ин. языки, Уроки": "Books, Foreign Languages, Tutorials",
-  "Количество личей": "Number of leechers",
-  "Количество сидов": "Number of seeds",
-  "Количество скачиваний": "Number of downloads",
-  "Кому задать вопрос": "Who to ask",
-  "Конкурсы": "Contests",
-  "Контакты": "Contacts",
-  "Краудфандинг (переводы, покупка дисков и т. п.)": "Crowdfunding (translations, disc purchases, etc.)",
-  "Личи:": "Leechers:",
-  "Личное сообщ.:": "Private message:",
-  "ЛС ✉": "PM ✉",
-  "Место встречи изменить...": "Changing the Meeting Place...",
-  "Место сбора для релиз-групп": "Gathering Place for Release Groups",
-  "Мобильные тел. и КПК": "Mobile phones & PDAs",
-  "Мобильные устройства": "Mobile Devices",
-  "Модератор": "Moderator",
-  "Модераторы": "Moderators",
-  "Мои раздачи": "My torrents",
-  "Мои сообщения": "My messages",
-  "Мужской": "Male",
-  "Музыка": "Music",
-  "Музыка, Ноты, Караоке": "Music, Sheet Music, Karaoke",
-  "Музыкальное видео": "Music Video",
-  "Мультимедиа и 3D контент": "Multimedia & 3D content",
-  "На редких": "On rare torrents",
-  "Название содержит": "Title contains",
-  "Название темы": "Topic title",
-  "Настройки": "Settings",
-  "Настройки / Изменить профиль": "Settings / Edit profile",
-  "Настройки роутеров и файерволлов": "Router & firewall settings",
-  "Начатые темы": "Started topics",
-  "Несовместимые с трекером": "Incompatible with the tracker",
-  "Нет": "None",
-  "нет": "none",
-  "Новости": "News",
-  "Новости \"Хранителей\" и \"Антикваров\"": "News of the \"Keepers\" and \"Antiquarians\"",
-  "Новости трекера": "Tracker news",
-  "Новости, объявления, полезная информация": "News, announcements, useful information",
-  "Новые с посл. посещения": "New since last visit",
-  "Ноты и Либретто": "Sheet Music & Libretto",
-  "О себе:": "About:",
-  "Обработка аудио и видео": "Audio & video processing",
-  "Обсуждения, встречи, общение": "Discussions, Meetings, Chat",
-  "Обучающее видео": "Educational video",
-  "Обучающие видео": "Educational Video",
-  "Обучение иностранным языкам": "Foreign Language Learning",
-  "ОБХОД БЛОКИРОВОК": "BLOCKING CIRCUMVENTION",
-  "Обход блокировок": "Blocking Circumvention",
-  "Общение на блюзовые темы": "Blues discussion",
-  "Общение на джазовые темы": "Jazz discussion",
-  "Общие вопросы": "General questions",
-  "Объявления, предложения, помощь по разделу": "Announcements, suggestions, section help",
-  "Операционные системы": "Operating systems",
-  "Опции показа": "Display options",
-  "Основные понятия": "Basic concepts",
-  "Ответы": "Replies",
-  "Ответы в начатых темах": "Replies to started topics",
-  "Отдано": "Uploaded",
-  "Откуда:": "From:",
-  "Отметить все темы как прочитанные": "Mark all topics as read",
-  "Отправить": "Send",
-  "Отправл.": "Sent",
-  "Отправленные": "Sent",
-  "Переводы: фильмы, мультфильмы, сериалы - Авторские переводчики": "Translations: movies, cartoons, TV series - Author translators",
-  "Перейти к разделу": "Go to category",
-  "Пиров:": "Peers:",
-  "Плагины для браузеров": "Browser Plugins",
-  "по info_hash": "by info_hash",
-  "по возрастанию": "ascending",
-  "по убыванию": "descending",
-  "По форуму": "By forum",
-  "Подписка": "Subscribe",
-  "Подфорум для общих сборов": "Subforum for group fundraising",
-  "Поиск": "Search",
-  "поиск": "search",
-  "Поиск по раздачам": "Search torrents",
-  "показать": "show",
-  "Показывать по клику": "Show on click",
-  "Показывать по наведению": "Show on hover",
-  "Показывать только": "Show only",
-  "Пол:": "Gender:",
-  "Пользователь": "User",
-  "Помощь | Донаты | Donations": "Help | Donations",
-  "Помощь по музыкальным видео": "Help with music video",
-  "Помощь по музыкальным разделам": "Help with the music sections",
-  "Помощь по поиску": "Search help",
-  "Поп музыка": "Pop music",
-  "Популярная музыка": "Popular Music",
-  "посл. 2 недели": "last 2 weeks",
-  "Посл. активность:": "Last activity:",
-  "посл. неделю": "last week",
-  "последние 3 дня": "last 3 days",
-  "Последние раздачи": "Latest torrents",
-  "Последние темы": "Latest topics",
-  "последний месяц": "last month",
-  "Правила": "Rules",
-  "Правила \"Книг и журналов\", помощь, предложения по улучшению, сканирование": "\"Books & Magazines\" rules, help, improvement suggestions, scanning",
-  "Правила, основные инструкции, FAQ-и": "Rules, basic instructions, FAQs",
-  "Правила, помощь, предложения по улучшению категории \"Программы и Дизайн\"": "\"Software & Design\" rules, help, improvement suggestions",
-  "Пред.": "Previous",
-  "Предложения по улучшению категории \"Документалистика и юмор\"": "Suggestions for improving the \"Documentaries & Humor\" category",
-  "Предложения по улучшению категории \"Кино, Видео и ТВ\"": "Suggestions for improving the \"Movies, Video & TV\" category",
-  "Предложения по улучшению категории \"Сериалы\"": "Suggestions for improving the \"TV Series\" category",
-  "Предложения по улучшению музыкальных разделов": "Suggestions for improving the music sections",
-  "Предупреждения:": "Warnings:",
-  "Программы и Дизайн": "Software & Design",
-  "Простой поиск": "Simple search",
-  "Профиль": "Profile",
-  "Профиль пользователя": "User profile",
-  "Профиль пользователя:": "User profile:",
-  "раздач": "torrents",
-  "Раздач:": "Torrents:",
-  "раздачи": "torrents",
-  "Раздачи:": "Torrents:",
-  "Раздел Пиратской партии России": "Pirate Party of Russia Section",
-  "Размер": "Size",
-  "Размер:": "Size:",
-  "Разное": "Miscellaneous",
-  "Разрегистрированные раздачи": "Deregistered torrents",
-  "Результатов поиска": "Search results",
-  "Реклама на сайте": "Advertise on the site",
-  "Решение проблем с компьютерами": "Computer troubleshooting",
-  "Род занятий:": "Occupation:",
-  "Рок музыка": "Rock music",
-  "Рок-музыка": "Rock Music",
-  "Роль:": "Role:",
-  "Саундтреки и Караоке": "Soundtracks & Karaoke",
-  "Сбросить отметку": "Reset mark",
-  "Сегодня": "Today",
-  "сегодня": "today",
-  "Сериалы": "TV Series",
-  "Сессии:": "Sessions:",
-  "Сидируемые раздачи:": "Seeding torrents:",
-  "Сиды:": "Seeds:",
-  "Скрыть содержимое {...}": "Hide spoiler content {...}",
-  "След.": "Next",
-  "Случайная раздача": "Random torrent",
-  "создавать темы": "creating topics",
-  "сообщений": "posts",
-  "Сообщения:": "Posts:",
-  "Сохранённые": "Saved",
-  "Спорт": "Sports",
-  "Ссылка на выбранные разделы": "Link to selected sections",
-  "Ссылки": "Links",
-  "Стаж:": "Member for:",
-  "Статистика": "Statistics",
-  "Статистика отданного:": "Upload statistics:",
-  "Страницы": "Pages",
-  "Текущее время:": "Current time:",
-  "Тема": "Topic",
-  "Тех. помощь": "Tech support",
-  "Только открытые раздачи": "Only open torrents",
-  "Торрентопедия": "Torrentopedia",
-  "Торренты за": "Torrents from",
-  "Трекер": "Tracker",
-  "Угнали аккаунт / забанили?": "Account stolen / banned?",
-  "Упорядочить по": "Sort by",
-  "Условия использования": "Terms of use",
-  "Установить отметку прочитанного на максимальное значение": "Set the read marker to the latest point",
-  "Участник групп": "Group member",
-  "Фильмы": "Movies",
-  "фильтр по названию раздела": "filter by category name",
-  "Флудилка [18+]": "Chat/Flood Forum [18+]",
-  "Фольклор": "Folklore",
-  "Форум": "Forum",
-  "Хеш-сумма и магнет-ссылки": "Hash sum & magnet links",
-  "Хочу лычку!": "I want a badge!",
-  "Хранители": "Keepers",
-  "Хранитель": "Keeper",
-  "Часовой пояс:": "Timezone:",
-  "Что такое torrent (торрент)": "What is a torrent",
-  "Шансон, Авторская песня": "Chanson, Author's Songs",
-  "Электронная музыка": "Electronic Music",
-  "Юзеру": "User",
-  "Юмор": "Humor",
-  "Юридический": "Legal"
-};
+    "Главная": "Home",
+    "Трекер": "Tracker",
+    "Поиск": "Search",
+    "Группы": "Groups",
+    "Правила": "Rules",
+    "Донаты": "Donations",
+    "Профиль": "Profile",
+    "Выход": "Log out",
+    "Вход": "Log in",
+    "ЛС ✉": "PM ✉",
+    "Мои сообщения": "My messages",
+    "Мои раздачи": "My torrents",
+    "Избранное": "Bookmarks",
+    "Будущие закачки": "Future downloads",
+    "Настройки": "Settings",
+    "Настройки / Изменить профиль": "Settings / Edit profile",
+    "Карта форумов": "Forum map",
+    "Категории": "Categories",
+    "Форум": "Forum",
+    "Новости": "News",
+    "Новости трекера": "Tracker news",
+    "ОБХОД БЛОКИРОВОК": "Blocking circumvention",
+    "Обход блокировок": "Blocking circumvention",
 
-  // =========================================================================
-  // CATEGORY_DICT — the full RuTracker forum/category tree (~1300 entries),
-  // sorted alphabetically by Russian name. Machine-translated with manual
-  // corrections. To fix an entry, just edit the English value below.
-  // =========================================================================
-  const CATEGORY_DICT = {
-  "2D-графика": "2D graphics",
-  "3D Документальные фильмы": "Documentaries",
-  "3D Кинофильмы": "3D Movies",
-  "3D модели, сцены и материалы": "3D models, scenes and materials",
-  "3D моделирование, рендеринг и плагины для них": "3D modeling, rendering and plug-ins for them",
-  "3D Мультфильмы": "3D Cartoons",
-  "3D Ролики, Музыкальное видео, Трейлеры к фильмам": "3D Commercials, Music Video, Movie Trailers",
-  "3D Спорт": "3D Sports",
-  "3D-графика": "3D Graphics",
-  "3D/Стерео Кино, Видео, TV и Спорт": "3D/Stereo Movies, Videos, TV & Sports",
-  "3DS/DS": "3DS/DS",
-  "3rd Wave Ska (lossy)": "3rd Wave Ska (lossy)",
-  "[Аудио] lossless-аудиокниги": "[Audio] lossless audiobooks",
-  "[Аудио] Азиатская подростковая литература, ранобэ, веб-новеллы": "[Audio] Asian Teen Literature, Ranobe, Web Novels",
-  "[Аудио] Бизнес": "Audio business",
-  "[Аудио] Биографии и мемуары": "[Audio] Biographies & Memoirs",
-  "[Аудио] Детская литература": "[Audio] Children's literature",
-  "[Аудио] Другие традиционные религии": "[Audio] Other Traditional Religions",
-  "[Аудио] Зарубежная литература": "[Audio] Foreign literature",
-  "[Аудио] Зарубежная фантастика, фэнтези, мистика, ужасы, фанфики": "[Audio] Foreign fiction, fantasy, mysticism, horror, fan fiction",
-  "[Аудио] Зарубежные детективы, приключения, триллеры, боевики": "[Audio] Foreign detectives, adventures, thrillers, action movies",
-  "[Аудио] Ислам": "[Audio] Islam",
-  "[Аудио] История, культурология, философия": "[Audio] History, Cultural Studies, Philosophy",
-  "[Аудио] Книги по медицине": "[Audio] Books on medicine",
-  "[Аудио] Любовно-фантастический роман": "[Audio] A love fiction novel",
-  "[Аудио] Некондиционные раздачи": "[Audio] Off-spec distributions",
-  "[Аудио] Нетрадиционные религиозно-философские учения": "[Audio] Unconventional religious-philosophical teachings",
-  "[Аудио] Поэзия": "[Audio] Poetry",
-  "[Аудио] Православие": "[Audio] Orthodoxy",
-  "[Аудио] Радиоспектакли и литературные чтения": "[Audio] Radio plays and literary readings",
-  "[Аудио] Разное": "[Audio] Miscellaneous",
-  "[Аудио] Российская фантастика, фэнтези, мистика, ужасы, фанфики": "[Audio] Russian fiction, fantasy, mysticism, horror, fan fiction",
-  "[Аудио] Российские детективы, приключения, триллеры, боевики": "[Audio] Russian detectives, adventures, thrillers, action movies",
-  "[Аудио] Русская литература": "[Audio] Russian literature",
-  "[Аудио] Сборники/разное Фантастика, фэнтези, мистика, ужасы, фанфи..": "[Audio] Collections/miscellaneous Fantasy, fantasy, mysticism, horror, fanfi..",
-  "[Аудио] Современные любовные романы": "[Audio] Contemporary Romance Novels",
-  "[Аудио] Учебная и научно-популярная литература": "[Audio] Educational and non-fiction literature",
-  "[Видео Религия] Ислам": "[Video Religion] Islam",
-  "[Видео Религия] Культы и новые религиозные движения": "[Video Religion] Cults and New Religious Movements",
-  "[Видео Религия] Религии Индии, Тибета и Восточной Азии": "[Video Religion] Religions of India, Tibet and East Asia",
-  "[Видео Религия] Христианство": "[Video Religion] Christianity",
-  "[Видео Юмор] Stand-up comedy": "[Video Humor] Stand-up comedy",
-  "[Видео Юмор] Вечерний Квартал": "[Video Humor] Evening Quarter",
-  "[Видео Юмор] Детские телешоу": "[Video Humor] Children's TV Shows",
-  "[Видео Юмор] Званый ужин": "[Video Humor] Dinner party",
-  "[Видео Юмор] Интеллектуальные игры и викторины": "[Video Humor] Intellectual games and quizzes",
-  "[Видео Юмор] КВН": "[Video Humor] KVN",
-  "[Видео Юмор] Кривое Зеркало / Городок / В Городке": "[Video Humor] Crooked Mirror / Town / In Town",
-  "[Видео Юмор] Ледовые шоу": "[Video Humor] Ice shows",
-  "[Видео Юмор] Музыкальные шоу": "[Video Humor] Music Shows",
-  "[Видео Юмор] Пост КВН": "[Video Humor] KVN Post",
-  "[Видео Юмор] Реалити и ток-шоу / номинации / показы": "[Video Humor] Reality and talk shows / nominations / screenings",
-  "[Видео Юмор] Сатирики и юмористы": "[Video Humor] Satirists and humorists",
-  "[Видео Юмор] Танцевальные шоу, концерты, выступления": "[Video Humor] Dance shows, concerts, performances",
-  "[Видео Юмор] Украинские Шоу": "[Video Humor] Ukrainian Shows",
-  "[Видео Юмор] Фильмы со смешным переводом (пародии)": "[Video Humor] Movies with funny translation (parodies)",
-  "[Видео Юмор] Хорошие Шутки": "[Video Humor] Good Jokes",
-  "[Видео Юмор] Цирк": "[Video Humor] Circus",
-  "[Видео Юмор] Школа злословия": "[Video Humor] School of backbiting",
-  "[Док] BBC": "[Doc] BBC",
-  "[Док] Discovery": "[Doc] Discovery",
-  "[Док] National Geographic": "[Doc] National Geographic",
-  "[Док] Аварии / Катастрофы / Катаклизмы": "[Doc] Accidents / Disasters / Cataclysms",
-  "[Док] Авиация": "[Doc] Aviation",
-  "[Док] Альтернативная история и наука": "[Doc] Alternative History and Science",
-  "[Док] Архитектура и строительство": "Architecture &amp; Building",
-  "[Док] Биографии. Личности и кумиры": "[Doc] Biographies - Personalities & Idols",
-  "[Док] Битва экстрасенсов / Теория невероятности / Искатели / Галил..": "[Doc] Psychic Battle/ Incredibility Theory/ Seekers / Galil..",
-  "[Док] Внежанровая документалистика": "[Doc] Extra-genre documentary",
-  "[Док] Военное дело": "[Doc] Military",
-  "[Док] Всё о доме, быте и дизайне": "[Doc] All about home, life and design",
-  "[Док] Вторая мировая война": "1939-1945 World War",
-  "[Док] Информационно-аналитические и общественно-политические перед..": "[Doc] Information-analytical and socio-political before..",
-  "[Док] Искусство, история искусств": "[Doc] Art, Art History",
-  "[Док] История: Древний мир / Античность / Средневековье": "[Doc] History: Ancient/ Antiquity / Middle Ages",
-  "[Док] История: Новое и Новейшее время": "[Doc] History: Modern and Contemporary",
-  "[Док] Кинематограф и мультипликация": "[Doc] Cinema & Animation",
-  "[Док] Космос": "[Doc] Space",
-  "[Док] Криминальная документалистика": "[Doc] Crime Documentary",
-  "[Док] Мастера искусств Театра и Кино": "[Doc] Masters of Arts Theatre and Film",
-  "[Док] Медицина": "[Doc] Medicine",
-  "[Док] Музыка": "[Doc] Music",
-  "[Док] Научно-популярные фильмы": "[Doc] Popular Science Movies",
-  "[Док] Паранормальные явления": "[Doc] Paranormal",
-  "[Док] Путешествия и туризм": "Travel & Tourism",
-  "[Док] Разное / некондиция": "[Doc] Miscellaneous / Substandard",
-  "[Док] Русские сенсации / Программа Максимум / Профессия репортёр": "[Doc] Russian Sensation / Program Maximum / Profession Reporter",
-  "[Док] Социальные ток-шоу": "[Doc] Social talk shows",
-  "[Док] Тайны века / Спецслужбы / Теории Заговоров": "[Doc] Secrets of the Century / Intelligence / Conspiracy Theories",
-  "[Док] Флора и фауна": "The Flora & Fauna",
-  "[Док] Эпоха СССР": "[Doc] The Soviet Era",
-  "Adobe Photoshop": "Adobe Photoshop",
-  "AI-Music - музыка ИИ, нейросетей (lossy, lossless и hi-res)": "AI-Music - music of AI, neural networks (lossy, lossless and hi-res)",
-  "Alternative & Nu-metal (lossless)": "Alternative & Nu-metal (lossless)",
-  "Alternative & Nu-metal (lossy)": "Alternative & Nu-metal (lossy)",
-  "Alternative, Punk, Independent (Hi-Res)": "Alternative, Punk, Independent (Hi-Res)",
-  "Alternative, Punk, Independent (lossless)": "Alternative, Punk, Independent (lossless)",
-  "Alternative, Punk, Independent (lossy)": "Alternative, Punk, Independent (lossy)",
-  "Alternative, Punk, Independent (оцифровки)": "Alternative, Punk, Independent (digitization)",
-  "AMV и другие ролики": "AMV and other videos",
-  "AOR (Melodic Hard Rock, Arena rock) (lossless)": "AOR (Melodic Hard Rock, Arena rock) (lossless)",
-  "AOR (Melodic Hard Rock, Arena rock) (lossy)": "AOR (Melodic Hard Rock, Arena rock) (lossy)",
-  "Apple Macintosh": "Apple Macintosh",
-  "Autodesk 3ds Max": "3dmax",
-  "Autodesk Maya": "Autodesk Maya",
-  "Autodesk Softimage (XSI)": "Autodesk Softimage (XSI)",
-  "Avant-Garde Jazz, Experimental (lossless)": "Avant-Garde Jazz, Experimental (lossless)",
-  "Avant-garde, Experimental Metal (lossless)": "Avant-garde, Experimental Metal (lossless)",
-  "Avant-garde, Experimental Metal (lossy)": "Avant-garde, Experimental Metal (lossy)",
-  "Avant-garde, Experimental Rock (lossless)": "Avant-garde, Experimental Rock (lossless)",
-  "Avant-garde, Experimental Rock (lossy)": "Avant-garde, Experimental Rock (lossy)",
-  "BBC, Discovery, National Geographic, History Channel, Netflix (HD ..": "BBC, Discovery, National Geographic, History Channel, Netflix (HD ..",
-  "Black (lossless)": "Black (lossless)",
-  "Black (lossy)": "Black (lossy)",
-  "Blues (Hi-Res)": "Blues (Hi-Res)",
-  "Blues (Texas, Chicago, Modern and Others) (lossless)": "Blues (Texas, Chicago, Modern and Others) (lossless)",
-  "Blues-rock (lossless)": "Blues-rock (lossless)",
-  "Bop (Hi-Res)": "Bop (Hi-Res)",
-  "Bop (lossless)": "Bop (lossless)",
-  "Breakbeat (lossless)": "Breakbeat (lossless)",
-  "Breakbeat (lossy)": "Breakbeat (lossy)",
-  "Breakbeat, Dubstep (Radioshows, Podcasts, Livesets, Mixes)": "Breakbeat, Dubstep (Radioshows, Podcasts, Livesets, Mixes)",
-  "Chillout, Lounge, Downtempo (lossless)": "Chillout, Lounge, Downtempo (lossless)",
-  "Chillout, Lounge, Downtempo (lossy)": "Chillout, Lounge, Downtempo (lossy)",
-  "Chillout, Lounge, Downtempo, Trip-Hop": "Chillout, Lounge, Downtempo, Trip-Hop",
-  "Classic Rock & Hard Rock (lossless)": "Classic Rock & Hard Rock (lossless)",
-  "Classic Rock & Hard Rock (lossy)": "Classic Rock & Hard Rock (lossy)",
-  "Country, Bluegrass (lossless)": "Country, Bluegrass (lossless)",
-  "Country, Bluegrass (lossy)": "Country, Bluegrass (lossy)",
-  "Cyberpunk, 8-bit, Chiptune (lossy & lossless)": "Cyberpunk, 8-bit, Chiptune (lossy & lossless)",
-  "Dancehall, Raggamuffin (lossy)": "Dancehall, Raggamuffin (lossy)",
-  "Darkwave, Neoclassical, Ethereal, Dungeon Synth (lossless)": "Darkwave, Neoclassical, Ethereal, Dungeon Synth (lossless)",
-  "Darkwave, Neoclassical, Ethereal, Dungeon Synth (lossy)": "Darkwave, Neoclassical, Ethereal, Dungeon Synth (lossy)",
-  "Death, Doom (lossless)": "Death, doom (lossless)",
-  "Death, Doom (lossy)": "Death, doom (lossy)",
-  "Devops": "DevOps",
-  "Disco, Italo-Disco, Euro-Disco, Hi-NRG (lossless)": "Disco, Italo-Disco, Euro-Disco, Hi-NRG (lossless)",
-  "Disco, Italo-Disco, Euro-Disco, Hi-NRG (lossy)": "Disco, Italo-Disco, Euro-Disco, Hi-NRG (lossy)",
-  "Disco, Italo-Disco, Euro-Disco, Hi-NRG (сборники) (lossy)": "Disco, Italo-Disco, Euro-Disco, Hi-NRG (collections) (lossy)",
-  "Documentary Wrestling": "Documentary Wrestling",
-  "Dreamcast": "Dreamcast",
-  "Drum & Bass, Jungle (lossless)": "Drum & Bass, Jungle (lossless)",
-  "Drum & Bass, Jungle (lossy)": "Drum & Bass, Jungle (lossy)",
-  "Drum & Bass, Jungle (Radioshows, Podcasts, Livesets, Mixes)": "Drum & Bass, Jungle (Radioshows, Podcasts, Livesets, Mixes)",
-  "Drum & Bass, Jungle, Breakbeat, Dubstep, IDM, Electro": "Drum & Bass, Jungle, Breakbeat, Dubstep, IDM, Electro",
-  "Dub (lossy)": "Dub (lossy)",
-  "Dubstep (lossless)": "Dubstep (lossless)",
-  "Dubstep (lossy)": "Dubstep (lossy)",
-  "DVD Video": "DVD video",
-  "Early Jazz, Swing, Gypsy (lossless)": "Early Jazz, Swing, Gypsy (lossless)",
-  "Easy Listening, Instrumental Pop (lossless)": "Easy Listening, Instrumental Pop (lossless)",
-  "Easy Listening, Instrumental Pop (lossy)": "Easy Listening, Instrumental Pop (lossy)",
-  "EBM, Dark Electro, Aggrotech (lossless)": "EBM, Dark Electro, Aggrotech (lossless)",
-  "EBM, Dark Electro, Aggrotech (lossy)": "EBM, Dark Electro, Aggrotech (lossy)",
-  "Electro, Electro-Freestyle, Nu Electro (lossless)": "Electro, Electro-Freestyle, Nu Electro (lossless)",
-  "Electro, Electro-Freestyle, Nu Electro (lossy)": "Electro, Electro-Freestyle, Nu Electro (lossy)",
-  "Emocore, Post-hardcore, Metalcore (lossless)": "Emocore, Post-hardcore, Metalcore (lossless)",
-  "Emocore, Post-hardcore, Metalcore (lossy)": "Emocore, Post-hardcore, Metalcore (lossy)",
-  "Eurodance, Disco, Hi-NRG": "Eurodance, Disco, Hi-NRG",
-  "Eurodance, Euro-House, Technopop (lossless)": "Eurodance, Euro-House, Technopop (lossless)",
-  "Eurodance, Euro-House, Technopop (lossy)": "Eurodance, Euro-House, Technopop (lossy)",
-  "Eurodance, Euro-House, Technopop (сборники) (lossy)": "Eurodance, Euro-House, Technopop (collections) (lossy)",
-  "Experimental (lossless)": "Experimental (lossless)",
-  "Experimental (lossy)": "Experimental (lossy)",
-  "Flash, Flex и ActionScript": "Flash, Flex, and ActionScript",
-  "Folk, Pagan, Viking (lossless)": "Folk, Pagan, Viking (lossless)",
-  "Folk, Pagan, Viking (lossy)": "Folk, Pagan, Viking (lossy)",
-  "Folk-Rock (lossless)": "Folk-Rock (lossless)",
-  "Folk-Rock (lossy)": "Folk-Rock (lossy)",
-  "Funk, Soul, R&B (lossless)": "Funk, Soul, R&B (lossless)",
-  "Garmin": "GARMIN",
-  "Goa Trance, Psy-Trance (lossless)": "Goa Trance, Psy-Trance (lossless)",
-  "Goa Trance, Psy-Trance (lossy)": "Goa Trance, Psy-Trance (lossy)",
-  "Goa Trance, Psy-Trance, PsyChill, Ambient, Dub (Live Sets, Mixes) ..": "Goa Trance, Psy-Trance, PsyChill, Ambient, Dub (Live Sets, Mixes) ..",
-  "Gothic Metal (lossless)": "Gothic Metal (lossless)",
-  "Gothic Metal (lossy)": "Gothic Metal (lossy)",
-  "Gothic Rock & Dark Folk (lossless)": "Gothic Rock & Dark Folk (lossless)",
-  "Gothic Rock & Dark Folk (lossy)": "Gothic Rock & Dark Folk (lossy)",
-  "Grind, Brutal Death (lossless)": "Grind, Brutal Death (lossless)",
-  "Grind, Brutal Death (lossy)": "Grind, Brutal Death (lossy)",
-  "Hardcore, Hardstyle, Jumpstyle (lossless)": "Hardcore, Hardstyle, Jumpstyle (lossless)",
-  "Hardcore, Hardstyle, Jumpstyle (lossy)": "Hardcore, Hardstyle, Jumpstyle (lossy)",
-  "Hardcore, Hardstyle, Jumpstyle (vinyl, web)": "Hardcore, Hardstyle, Jumpstyle (vinyl, web)",
-  "HD Video": "HD Video",
-  "Heavy, Power, Progressive (lossless)": "Heavy, Power, Progressive (lossless)",
-  "Heavy, Power, Progressive (lossy)": "Heavy, Power, Progressive (lossy)",
-  "Hi-Res stereo и многоканальная музыка": "Hi-Res stereo and multi-channel music",
-  "House (lossless)": "House (lossless)",
-  "House (lossy)": "House (lossy)",
-  "House (Radioshow, Podcast, Liveset, Mixes)": "House (Radioshow, Podcast, Liveset, Mixes)",
-  "House (Singles, EPs) (lossy)": "House (Singles, EPs) (lossy)",
-  "House (Проморелизы, сборники) (lossy)": "House (promo releases, compilations) (lossy)",
-  "House, Techno, Hardcore, Hardstyle, Jumpstyle": "House, Techno, Hardcore, Hardstyle, Jumpstyle",
-  "IBM-PC-несовместимые компьютеры": "IBM-PC Incompatible Computers",
-  "IDM (lossless)": "IDM (lossless)",
-  "IDM (lossy)": "IDM (lossy)",
-  "IDM Discography & Collections (lossy)": "IDM Discography & Collections (lossy)",
-  "Igo": "IGO",
-  "Independent Wrestling": "Independent Wrestling",
-  "Indie Rock, Indie Pop, Dream Pop, Brit-Pop (lossless)": "Indie Rock, Indie Pop, Dream Pop, Brit-Pop (lossless)",
-  "Indie Rock, Indie Pop, Dream Pop, Brit-Pop (lossy)": "Indie Rock, Indie Pop, Dream Pop, Brit-Pop (lossy)",
-  "Industrial & Post-industrial (lossless)": "Industrial & Post-industrial (lossless)",
-  "Industrial & Post-industrial (lossy)": "Industrial & Post-industrial (lossy)",
-  "Industrial, Noise (lossless)": "Industrial, Noise (lossless)",
-  "Industrial, Noise (lossy)": "Industrial, Noise (lossy)",
-  "Industrial, Noise, EBM, Dark Electro, Aggrotech, Cyberpunk, Synthpop, ..": "Industrial, Noise, EBM, Dark Electro, Aggrotech, Cyberpunk, Synthpop, ..",
-  "Instrumental Guitar Rock (lossless)": "Instrumental Guitar Rock (lossless)",
-  "Instrumental Guitar Rock (lossy)": "Instrumental Guitar Rock (lossy)",
-  "International Wrestling": "International Wrestling",
-  "iOS": "iOS",
-  "Jazz Fusion (lossless)": "Jazz Fusion (lossless)",
-  "Jazz, Cool, Fusion, Avant-Garde Jazz (Hi-Res)": "Jazz, Cool, Fusion, Avant-Garde Jazz (Hi-Res)",
-  "Klezmer и Еврейский фольклор (lossy и lossless)": "Klezmer and Jewish Folklore (lossy and lossless)",
-  "LIM-курсы": "Lim Courses",
-  "Linux, Unix и другие ОС": "Linux, Unix, and other operating systems",
-  "Mac OS (для Macintosh)": "Mac OS (for Macintosh)",
-  "Mac OS (для РС-Хакинтош)": "Mac OS (for PC-Hackintosh)",
-  "Mac OS; Linux, FreeBSD и прочие *NIX": "Mac OS; Linux, FreeBSD, and others *NIX",
-  "Machine/Deep Learning, Neural Networks": "Machine/Deep Learning, Neural Networks",
-  "Mainstream Jazz, Cool (lossless)": "Mainstream Jazz, Cool (lossless)",
-  "Metal (Hi-Res)": "Metal (Hi-Res)",
-  "Metal (lossless)": "Metal (lossless)",
-  "Metal (lossy)": "Metal (lossy)",
-  "Metal (Видео)": "Metal (Video)",
-  "Modern Classical, Electroacoustic (lossless)": "Modern Classical, Electroacoustic (lossless)",
-  "Modern Classical, Electroacoustic (lossy)": "Modern Classical, Electroacoustic (lossy)",
-  "Modern Creative, Third Stream (lossless)": "Modern Creative, Third Stream (lossless)",
-  "Multitracks": "Multitracks",
-  "Navigon / Navitel": "Navigon / Navitel",
-  "NBA / NCAA (2000-2010 гг.)": "NBA / NCAA (2000-2010)",
-  "NBA / NCAA (2010-2026 гг.)": "NBA / NCAA (2010-2026)",
-  "NBA / NCAA (до 2000 г.)": "NBA / NCAA (Pre-2000)",
-  "New Age & Meditative (lossless)": "New Age & Meditative (lossless)",
-  "New Age & Meditative (lossy)": "New Age & Meditative (lossy)",
-  "New Age, Relax, Meditative & Flamenco": "New Age, Relax, Meditative & Flamenco",
-  "New Age, Relax, Meditative & Flamenco (Hi-Res)": "New Age, Relax, Meditative & Flamenco (Hi-Res)",
-  "New Age, Relax, Meditative, Рэп, Хип-Хоп, R'n'B, Reggae, Ska, Dub ..": "New Age, Relax, Meditative, Rap, Hip-Hop, R'n 'B, Reggae, Ska, Dub ..",
-  "Nu Jazz, Acid Jazz, Future Jazz (lossless)": "Nu Jazz, Acid Jazz, Future Jazz (lossless)",
-  "Nu Jazz, Acid Jazz, Future Jazz (lossy)": "Nu Jazz, Acid Jazz, Future Jazz (lossy)",
-  "Oldschool Wrestling": "Oldschool Wrestling",
-  "Original Xbox": "Original Xbox",
-  "Ozi": "Ozi",
-  "Photostocks": "PHOTOSTOCKS",
-  "Pop-Rock & Soft Rock (lossless)": "Pop-Rock & Soft Rock (lossless)",
-  "Pop-Rock & Soft Rock (lossy)": "Pop-Rock & Soft Rock (lossy)",
-  "Post-Punk, Shoegaze, Garage Rock, Noise Rock (lossless)": "Post-Punk, Shoegaze, Garage Rock, Noise Rock (lossless)",
-  "Post-Punk, Shoegaze, Garage Rock, Noise Rock (lossy)": "Post-Punk, Shoegaze, Garage Rock, Noise Rock (lossy)",
-  "Post-Rock (lossless)": "Post-Rock (lossless)",
-  "Post-Rock (lossy)": "Post-Rock (lossy)",
-  "Professional Wrestling": "Professional Wrestling",
-  "Prog Rock & Art Rock (Hi-Res)": "Prog Rock & Art Rock (Hi-Res)",
-  "Progressive & Art-Rock (lossless)": "Progressive & Art-Rock (lossless)",
-  "Progressive & Art-Rock (lossy)": "Progressive & Art-Rock (lossy)",
-  "PS": "PS.",
-  "PS Vita": "PS Vita",
-  "PS2": "PS2",
-  "PS3": "PS3",
-  "PS4": "PS4",
-  "PS5": "PS5",
-  "PSP": "PSP",
-  "PsyChill, Ambient, Dub (lossless)": "PsyChill, Ambient, Dub (lossless)",
-  "PsyChill, Ambient, Dub (lossy)": "PsyChill, Ambient, Dub (lossy)",
-  "Punk, Hardcore (lossless)": "Punk, Hardcore (lossless)",
-  "Punk, Hardcore (lossy)": "Punk, Hardcore (lossy)",
-  "Rap, Hip-Hop, R'n'B, Reggae, Ska, Dub (оцифровки)": "Rap, Hip-Hop, R'n 'B, Reggae, Ska, Dub (digitization)",
-  "Reggae (lossy)": "Reggae (lossy)",
-  "Reggae, Dancehall, Dub (lossless)": "Reggae, Dancehall, Dub (lossless)",
-  "Reggae, Ska, Dub": "Reggae, Ska, Dub",
-  "Reggae, Ska, Dub (компиляции) (lossy и lossless)": "Reggae, Ska, Dub (lossy and lossless)",
-  "Rock (Hi-Res)": "Rock (Hi-Res)",
-  "Rock (lossless)": "Rock (lossless)",
-  "Rock (lossy)": "Rock (lossy)",
-  "Rock (Видео)": "Rock (Video)",
-  "Rock на языках народов xUSSR (lossless)": "Rock in the languages of the peoples of xUSSR (lossless)",
-  "Rock на языках народов xUSSR (lossy)": "Rock in the languages of the peoples of xUSSR (lossy)",
-  "Rockabilly, Psychobilly, Rock'n'Roll (lossless)": "Rockabilly, Psychobilly, Rock'n'Roll (lossless)",
-  "Rockabilly, Psychobilly, Rock'n'Roll (lossy)": "Rockabilly, Psychobilly, Rock'n'Roll (lossy)",
-  "Rocksteady, Early Reggae, Ska-Jazz, Trad.Ska (lossy и lossless)": "Rocksteady, Early Reggae, Ska-Jazz, Trad.Ska (lossy and lossless)",
-  "Roots, Pre-War Blues, Early R&B, Gospel (lossless)": "Roots, Pre-War Blues, Early R&B, Gospel (lossless)",
-  "Rutracker Awards (мероприятия и конкурсы)": "Rutracker Awards (events and contests)",
-  "Rutracker Awards (Раздачи)": "Rutracker Awards (Giveaways)",
-  "Ska, Ska-Punk, Ska-Jazz (lossless)": "Ska, Ska-Punk, Ska-Jazz (lossless)",
-  "Ska-Punk, Ska-Core (lossy)": "Ska-Punk, Ska-Core (lossy)",
-  "Sludge, Stoner, Post-Metal (lossless)": "Sludge, Stoner, Post-Metal (lossless)",
-  "Sludge, Stoner, Post-Metal (lossy)": "Sludge, Stoner, Post-Metal (lossy)",
-  "Smooth, Jazz-Pop (lossless)": "Smooth, Jazz-Pop (lossless)",
-  "Switch": "Switch",
-  "Synthpop, Futurepop, New Wave, Electropop (lossless)": "Synthpop, Futurepop, New Wave, Electropop (lossless)",
-  "Synthpop, Futurepop, New Wave, Electropop (lossy)": "Synthpop, Futurepop, New Wave, Electropop (lossy)",
-  "Synthwave, Spacesynth, Dreamwave, Retrowave, Outrun (lossless)": "Synthwave, Spacesynth, Dreamwave, Retrowave, Outrun (lossless)",
-  "Synthwave, Spacesynth, Dreamwave, Retrowave, Outrun (lossy)": "Synthwave, Spacesynth, Dreamwave, Retrowave, Outrun (lossy)",
-  "Techno (lossless)": "Techno (lossless)",
-  "Techno (lossy)": "Techno (lossy)",
-  "Techno (Radioshows, Podcasts, Livesets, Mixes)": "Techno (Radioshows, Podcasts, Livesets, Mixes)",
-  "Techno (Singles, EPs) (lossy)": "Techno (Singles, EPs) (lossy)",
-  "Thrash, Speed (lossless)": "Thrash, Speed (lossless)",
-  "Thrash, Speed (lossy)": "Thrash, Speed (lossy)",
-  "TomTom": "TomTom",
-  "Top Gear/Топ Гир": "Top Gear",
-  "Traditional Electronic, Ambient (lossless)": "Traditional Electronic, Ambient (lossless)",
-  "Traditional Electronic, Ambient (lossy)": "Traditional Electronic, Ambient (lossy)",
-  "Traditional Electronic, Ambient, Modern Classical, Electroacoustic, Ex..": "Traditional Electronic, Ambient, Modern Classical, Electroacoustic, Ex..",
-  "Trance (lossless)": "Trance (lossless)",
-  "Trance (lossy)": "Trance (lossy)",
-  "Trance (Radioshows, Podcasts, Live Sets, Mixes) (lossy)": "Trance (Radioshows, Podcasts, Live Sets, Mixes) (lossy)",
-  "Trance (Singles, EPs) (lossy)": "Trance (Singles, EPs) (lossy)",
-  "Trance, Goa Trance, Psy-Trance, PsyChill, Ambient, Dub": "Trance, Goa Trance, Psy-Trance, PsyChill, Ambient, Dub",
-  "Trip Hop, Abstract Hip-Hop (lossless)": "Trip Hop, Abstract Hip-Hop (lossless)",
-  "Trip Hop, Abstract Hip-Hop (lossy)": "Trip Hop, Abstract Hip-Hop (lossy)",
-  "UHD Video": "UHD Video",
-  "UHD музыкальное видео": "music videos",
-  "UHDTV": "UHDTV",
-  "VMV и др. ролики": "VMV and other videos",
-  "Vocal Jazz (lossless)": "Vocal Jazz (lossless)",
-  "Vocal Jazz, Funk, Soul, R&B, Jazz-Pop (Hi-Res)": "Vocal Jazz, Funk, Soul, R&B, Jazz-Pop (Hi-Res)",
-  "WEB, SMM, SEO, интернет-маркетинг": "WEB, SMM, SEO, internet marketing",
-  "Web-дизайн": "Web design",
-  "Wii U/Wii/GameCube": "Wii U/Wii/GameCube",
-  "World Fusion, Ethnic Jazz (lossless)": "World Fusion, Ethnic Jazz (lossless)",
-  "WYSIWYG Редакторы для веб-диза": "WYSIWYG Web Design Editors",
-  "Xbox 360": "Meet Xbox 360",
-  "XXIV Зимние Олимпийские игры 2022": "XXIV Olympic Winter Games 2022",
-  "XXV Зимние Олимпийские игры 2026": "XXV Winter Olympic Games 2026",
-  "XXXII Летние Олимпийские игры 2020": "XXXII Summer Olympic Games 2020",
-  "XXXIII Летние Олимпийские игры 2024": "XXXIII Summer Olympic Games 2024",
-  "ZBrush": "ZBrush",
-  "Аватары, Иконки, Смайлы": "Avatars, Icons, Smileys",
-  "Авиация / Космонавтика": "Aviation / Astronautics",
-  "Автоматизация / Робототехника": "Automation and robotics",
-  "Авторская песня (lossless)": "Original song (lossless)",
-  "Авторская песня (lossy)": "Author's song (lossy)",
-  "Авторские дебюты": "Author's Debuts",
-  "Авторские работы": "Works of Authorship",
-  "Автоспорт": "Auto racing",
-  "Автоспорт. Мотоспорт. Велоспорт": "Motorsport. Motorsport. Cycling",
-  "Азиатские сериалы": "Asian TV Shows",
-  "Азиатские сериалы (UHD Video)": "Asian TV series (UHD Video)",
-  "Азиатские фильмы": "Asian Movies",
-  "Азиатские фильмы (DVD Video)": "Asian Movies (DVD Video)",
-  "Азиатские фильмы (HD Video)": "Asian Movies (HD Video)",
-  "Азиатские фильмы (UHD Video)": "Asian Movies (UHD Video)",
-  "Айкидо и айки-дзюцу": "Aikido and aikijutsu",
-  "Академическая музыка (Ноты и Media CD)": "Academic Music (Sheet Music & Media CDs)",
-  "Альтернативные исторические теории": "Alternative historical theories",
-  "Американский футбол": "American football",
-  "Английский язык (для взрослых)": "English (Adult)",
-  "Английский язык (для детей)": "English (for children)",
-  "Англия": "England",
-  "Анимация": "Animation",
-  "Анимация (Арт-хаус и авторское кино)": "Animation (Art House and Author's Cinema)",
-  "Аниме": "Anime",
-  "Аниме (DVD Video)": "Anime (DVD Video)",
-  "Аниме (HD Video)": "Anime (HD Video)",
-  "Аниме (QC подраздел)": "Anime (QC subsection)",
-  "Аниме (SD Video)": "Anime (SD Video)",
-  "Аниме (плеерный подраздел)": "Anime (player subsection)",
-  "Аниме для iPod, iPhone, iPad": "Anime for iPod, iPhone, iPad",
-  "Аниме для PSP": "PSP Anime",
-  "Антологии и сборники игр": "Anthologies & Game Collections",
-  "Апмиксы-Upmixes": "Apmixes-Upmixes",
-  "Арабский язык": "Arabic Language",
-  "Аранжировки музыки из игр (lossy и lossless)": "Arrangements of music from games (lossy and lossless)",
-  "Аркады": "Arcade",
-  "Арт-хаус и авторское кино": "Art house and author's cinema",
-  "Арт-хаус и авторское кино (DVD Video)": "Art House and Author's Cinema (DVD Video)",
-  "Арт-хаус и авторское кино (HD Video)": "Art House and Author's Cinema (HD Video)",
-  "Арт-хаус и авторское кино (UHD Video)": "Art house and author's cinema (UHD Video)",
-  "Артбуки и журналы (Аниме)": "Artbooks & Magazines (Anime)",
-  "Археология": "Archaeology",
-  "Архиваторы и файловые менеджеры": "Archivers and file managers",
-  "Архитектура / Строительство / Инженерные сети / Ландшафтный дизайн": "Architecture / Construction / Utilities / Landscaping",
-  "Астрология": "Astrology",
-  "Астрономия": "Astronomy",
-  "Атеизм. Научный атеизм": "Atheism - Scientific Atheism",
-  "Атласы и карты современные (после 1950 г.)": "Modern atlases and maps (after 1950)",
-  "Атласы и карты старинные (до 1950 г.)": "Vintage atlases and maps (pre-1950)",
-  "Аудио": "Audio",
-  "Аудио и видео ролики (Приколы и юмор)": "Audio & Video (Fun & Humor)",
-  "Аудио редакторы и конвертеры (Mac OS)": "Audio Editors & Converters (Mac OS)",
-  "Аудио- и видео-, CD- проигрыватели и каталогизаторы": "Audio & Video, CD Players & Cataloguers",
-  "Аудиокниги (9 мая)": "Audiobooks (May 9)",
-  "Аудиокниги (AAC, ALAC)": "Audiobooks (AAC, ALAC)",
-  "Аудиокниги на английском языке": "Audiobooks in English",
-  "Аудиокниги на других иностранных языках": "Audiobooks in Other Foreign Languages",
-  "Аудиокниги на иностранных языках": "Audiobooks in Foreign Languages",
-  "Аудиокниги на немецком языке": "Audiobooks in German",
-  "Бадминтон/Настольный теннис": "Badminton/Table Tennis",
-  "Балет и современная хореография (DVD Видео)": "Ballet and Contemporary Choreography (DVD Video)",
-  "Балет и современная хореография (HD Видео)": "Ballet and Contemporary Choreography (HD Video)",
-  "Балет и современная хореография (Видео)": "Ballet and Contemporary Choreography (Video)",
-  "Бальные танцы": "Ballroom dance",
-  "Бейсбол": "Golf",
-  "Беременность, роды, материнство": "Pregnancy, childbirth, motherhood",
-  "Бесстыжие / Shameless (US)": "Shameless (US)",
-  "Биатлон": "Biathlon",
-  "Биатлон.Лыжные гонки.Прыжки с трамп.Двоеборье.Горные лыжи.Сноуборд..": "Biathlon. Cross-country skiing. Jumping with trampolines. Double skiing. Alpine skiing. Snowboarding.",
-  "Библиотеки (зеркала сетевых библиотек/коллекций)": "Libraries (mirrors of network libraries/collections)",
-  "Библиотеки и проекты для архитекторов и дизайнеров интерьеров": "Libraries and projects for architects and interior designers",
-  "Библиотеки и саундбанки для сэмплеров, пресеты для синтезаторов": "Sampler Libraries & Soundbanks, Synthesizer Presets",
-  "Библиотеки сэмплов": "Sample libraries",
-  "Бизнес, менеджмент": "Business & Management",
-  "Бильярд": "Snooker",
-  "Биографии и мемуары военных деятелей": "Biographies and memoirs of military figures",
-  "Биографии. Личности и кумиры (HD Video)": "Biographies - Personalities & Idols (HD Video)",
-  "Биология / Экология": "Biology / Ecology",
-  "Бисероплетение. Ювелирика. Украшения из проволоки": "Beading. Jewelry. Wire Jewelry",
-  "Бодибилдинг": "Bodybuilding",
-  "Бодибилдинг/Силовые виды спорта": "Bodybuilding/Strength Sports",
-  "Боевые искусства (Видеоуроки)": "Martial Arts (Video Tutorials)",
-  "Боевые искусства, единоборства": "Martial Arts, Combat Sports",
-  "Бокс": "Boxing",
-  "Бокс. Борьба Вольная и Греко-римская. Дзюдо. Карате. Тхэквондо": "Boxing. Wrestling Freestyle and Greco-Roman. Judo. Karate. Taekwondo",
-  "Бумажный арт": "Paper art",
-  "Ван-Пис": "One Piece",
-  "Веб-дизайн и программирование": "Webdesign and Programming",
-  "Веб-разработка и Программирование": "Web Development & Programming",
-  "Веб-сериалы, Вебизоды к сериалам и Пилотные серии сериалов": "Web series, Webisodes for series and Pilot series of series",
-  "Велоспорт": "Cycling",
-  "Велоспорт. Академическая гребля. Гребля на байдарках и каноэ": "Cycling. Rowing. Canoeing",
-  "Вера и религия": "Faith & Religion",
-  "Ветеринария, разное": "Veterinary medicine, miscellaneous",
-  "Видео": "Video",
-  "Видео HD": "HD Video",
-  "Видео в формате 3GP для мобильных": "3GP video for mobile",
-  "Видео для PS Vita": "PS Vita Videos",
-  "Видео для PS3 и других консолей": "Video for PS3 and other consoles",
-  "Видео для PSP": "PSP Video",
-  "Видео для консолей": "Video for consoles",
-  "Видео для мобильных устройств": "Video for mobile devices",
-  "Видео для смартфонов и КПК": "Videos for smartphones and PDAs",
-  "Видео- Аудио- конверторы": "Video Audio Converters",
-  "Видео- и фотосъёмка": "Video and photography",
-  "Видеопрохождения игр": "Video walkthroughs of games",
-  "Видеоуроки и обучающие интерактивные DVD": "Video Tutorials & Interactive DVDs",
-  "Видеоуроки по вождению транспортных средств": "Video tutorials on driving vehicles",
-  "Видеоуроки по ремонту транспортных средств": "Vehicle Repair Video Tutorials",
-  "Визуальные новеллы": "Visual novels",
-  "Вин чун": "Wing Chun",
-  "Виртуальная автошкола": "Virtual driving school",
-  "Виртуальные инструменты и синтезаторы": "Virtual Instruments & Synthesizers",
-  "Виртуальные студии, секвенсоры и аудиоредакторы": "Virtual studios, sequencers, and audio editors",
-  "Во все тяжкие / Breaking Bad": "Breaking Bad",
-  "Водный транспорт": "Water transport",
-  "Военная история": "Military history",
-  "Военная песня, марши (lossless)": "8 (37) Ya molilsya na tebya (Yu.Melisov) (4:47)",
-  "Военная песня, марши (lossy)": "War song, marches (lossy)",
-  "Военная техника": "Military equipment",
-  "Военное дело": "Military",
-  "Военное дело (HD Video)": "Ïåðñîíàëèè ìåñòíûõ äåÿòåëåé (0)",
-  "Вокальная и хоровая музыка (lossy)": "Vocal and choral music (lossy)",
-  "Вокальная музыка (lossless)": "Vocal music (lossless)",
-  "Волейбол/Гандбол": "Volleyball/Handball",
-  "Воспитание и развитие": "Upbringing and development of the child",
-  "Восточноазиатская поп-музыка (DVD Видео)": "East Asian Pop Music (DVD Video)",
-  "Восточноазиатская Поп-музыка (HD Видео)": "East Asian Pop Music (HD Video)",
-  "Восточноазиатская поп-музыка (lossless)": "East Asian pop music (lossless)",
-  "Восточноазиатская поп-музыка (lossy)": "East Asian pop music (lossy)",
-  "Восточноазиатская поп-музыка (Видео)": "East Asian Pop Music (Video)",
-  "Восточноазиатский Rock (DVD Видео)": "East Asian Rock (DVD Video)",
-  "Восточноазиатский Rock (HD Видео)": "East Asian Rock (HD Video)",
-  "Восточноазиатский Rock (Видео)": "East Asian Rock (Video)",
-  "Восточноазиатский рок (lossless)": "East Asian rock (lossless)",
-  "Восточноазиатский рок (lossy)": "East Asian Rock (lossy)",
-  "Восточноевропейский фолк (lossless)": "Eastern European Folk (lossless)",
-  "Восточноевропейский фолк (lossy)": "Eastern European folk (lossy)",
-  "Восточные языки (для детей)": "Oriental languages (for children)",
-  "Встроенная автомобильная навигация": "Built-in car navigation",
-  "Всё для дома: кройка, шитьё, кулинария": "Homeware: cutting, sewing, cooking",
-  "Вышивание": "Embroidery",
-  "Вязание": "knitting",
-  "Гандам": "Gundam",
-  "География / Геология / Геодезия": "Geography / Geology / Geodesy",
-  "Германия": "GERMANY",
-  "Гимнастика. Прыжки на батуте. Фехтование. Стрельба. Современное пя..": "Gymnastics. Trampoline jumping. Fencing. Shooting. Modern fencing.",
-  "Гимнастика/Соревнования по танцам": "Gymnastics/Dance Competition",
-  "ГИС (Геоинформационные системы)": "GIS (Geographic Information Systems)",
-  "ГИС, системы навигации и карты": "GIS, navigation systems and maps",
-  "Горные лыжи. Сноубординг. Фристайл. Прыжки на лыжах с трамплина.Лы..": "Alpine skiing. Snowboarding. Freestyle skiing. Ski jumping. Ly..",
-  "Грайндхаус": "Grindhouse",
-  "Грайндхаус (DVD Video)": "Grindhouse (DVD Video)",
-  "Грайндхаус (HD Video)": "Grindhouse (HD Video)",
-  "Графика, обработка видео": "Graphics, video processing",
-  "Графические редакторы": "Image editors",
-  "Гуманитарные науки": "Humanities",
-  "Дерево- и металлообработка": "Wood and metalworking",
-  "Деревообработка": "Woodworking",
-  "Детектив, боевик": "Genre: detective, action",
-  "Детские отечественные фильмы": "Children's domestic films",
-  "Джаз и Блюз (DVD Видео)": "Jazz & Blues (DVD Video)",
-  "Джаз и Блюз (HD Видео)": "Jazz & Blues (HD Video)",
-  "Джаз и Блюз (Видео)": "Jazz & Blues (Video)",
-  "Джаз и Блюз (Неофициальные DVD Видео)": "Jazz & Blues (Unofficial DVD Videos)",
-  "Джаз и блюз (оцифровки)": "Jazz & Blues (Digitization)",
-  "Джиу-джитсу": "JIUJITSU",
-  "Дзюдо и самбо": "Judo & Sambo",
-  "Дисковые приложения к игровым журналам": "Disk applications for game logs",
-  "Для детей, родителей и учителей": "For children, parents and teachers",
-  "Для некондиционных раздач": "For substandard distributions",
-  "Для некондиционных раздач (HD Video)": "For substandard giveaways (HD Video)",
-  "Для некондиционных раздач (UHD Video)": "For off-spec distributions (UHD Video)",
-  "Для самых маленьких": "Infants and Toddler",
-  "Документальное видео HD для Apple TV": "HD Documentary Video for Apple TV",
-  "Документальные (DVD)": "Documentary (DVD)",
-  "Документальные (HD Video)": "Documentary (HD Video)",
-  "Документальные фильмы (Арт-хаус и авторское кино)": "Documentaries (Art House and Author's Cinema)",
-  "Документальные фильмы (футбол)": "Documentaries (football)",
-  "Документальные фильмы и аналитика": "Documentaries & Analytics",
-  "Документальные фильмы и передачи (9 мая)": "Documentaries & Broadcasts (May 9)",
-  "Документальные фильмы и телепередачи": "Documentaries & TV",
-  "Документальные фильмы о музыке и музыкантах (DVD Видео)": "Music & Musicians Documentaries (DVD Video)",
-  "Документальные фильмы о музыке и музыкантах (HD Видео)": "Music & Musicians Documentaries (HD Video)",
-  "Документальные фильмы о музыке и музыкантах (Видео)": "Music & Musicians Documentaries (Video)",
-  "Документальные/познавательные фильмы": "Documentary/Educational Films",
-  "Домашние питомцы и аквариумистика": "Pets & Aquariums",
-  "Дополнения для Train Simulator (Railworks), Microsoft Train Simula..": "Add-ons for Train Simulator (Railworks), Microsoft Train Simula..",
-  "Дополнения для программ компоузинга и постобработки": "Add-ons for composing and post-processing programs",
-  "Дополнения, стили, кисти, формы, узоры для программ Adobe": "Adobe Add-ons, Styles, Brushes, Shapes, Patterns",
-  "Дорамы для PSP": "PSP Dramas",
-  "Досуг и творчество": "Leisure & Creativity",
-  "Драйверы и прошивки": "Drivers & Firmware",
-  "Древний мир. Античность": "Ancient world. Antiquity",
-  "Другие виды декоративно-прикладного искусства": "Other arts and crafts",
-  "Другие виды спорта": "Beach Volleyball",
-  "Другие восточные языки": "Other Oriental Languages",
-  "Другие европейские языки": "Other European Languages NEI",
-  "Другие европейские языки (для детей)": "Other European languages (for children)",
-  "Другие музыкальные инструменты": "Equipment and tools",
-  "Другие направления (Ноты, табулатуры)": "Other directions (Notes, tabulatures)",
-  "Другие национальные чемпионаты и кубки": "Other national championships and cups",
-  "Другие ОС и ПО под них": "Other OS and software for them",
-  "Другие программы": "Other programmes",
-  "Другие программы (Mac OS)": "Other programs (Mac OS)",
-  "Дунхуа и Эни": "Donghua and Eni",
-  "Духовные песнопения и музыка (lossy и lossless)": "Spiritual chants and music (lossy and lossless)",
-  "Еврокубки": "European Cups",
-  "Еврокубки 2011-2025": "Eurocups 2011-2025",
-  "Еврокубки 2025-2026": "Eurocup 2025-2026",
-  "Еврокубки 2026-2027": "EuroCup 2026-2027",
-  "Европейские сериалы": "European TV Shows",
-  "Европейские сериалы (HD Video)": "European TV series (HD Video)",
-  "Европейские сериалы (UHD Video)": "European TV series (UHD Video)",
-  "Европейский клубный баскетбол": "European Club Basketball",
-  "Естествознание, наука и техника (HD Video)": "Science, Science and Technology (HD Video)",
-  "Железнодорожное дело": "Railway business",
-  "Железо (книги о ПК)": "Iron (PC books)",
-  "Женская версия": "Female version",
-  "Женский роман": "Female novel",
-  "Живопись, Графика, Скульптура, Digital Art": "Painting, Graphics, Sculpture, Digital Art",
-  "Журналы и газеты (общий раздел)": "Magazines and newspapers (general section)",
-  "Журналы по авто/мото": "Auto/Moto Magazines",
-  "Журналы: научные, научно-популярные, радио и др.": "Journals: scientific, popular science, radio, etc.",
-  "Западноевропейский фолк (lossless)": "Western European folk (lossless)",
-  "Западноевропейский фолк (lossy)": "Western European folk (lossy)",
-  "Зарубежная и Отечественная Поп-музыка (Неофициальные DVD Видео)": "Foreign and Domestic Pop Music (Unofficial DVD Videos)",
-  "Зарубежная и Отечественная Рок-музыка (Неофициальные DVD Видео)": "Foreign and Domestic Rock Music (Unofficial DVD Videos)",
-  "Зарубежная литература (XX и XXI век)": "Foreign literature (XX and XXI century)",
-  "Зарубежная литература (до 1900 г.)": "Foreign literature (until 1900)",
-  "Зарубежная поп-музыка": "Foreign pop music",
-  "Зарубежная поп-музыка (HD Видео)": "Foreign pop music (HD Video)",
-  "Зарубежная поп-музыка (lossless)": "Foreign pop music (lossless)",
-  "Зарубежная поп-музыка (lossy)": "Foreign pop music (lossy)",
-  "Зарубежная поп-музыка (оцифровки)": "Foreign pop music (digitization)",
-  "Зарубежная поп-музыка (сборники) (lossy)": "Foreign pop music (collections) (lossy)",
-  "Зарубежная Поп-музыка, Eurodance, Disco (DVD Видео)": "Foreign Pop, Eurodance, Disco (DVD Video)",
-  "Зарубежная Поп-музыка, Eurodance, Disco (Видео)": "Foreign Pop, Eurodance, Disco (Video)",
-  "Зарубежная рок-музыка (оцифровки)": "Foreign rock music (digitization)",
-  "Зарубежная фантастика / фэнтези / мистика": "Foreign fiction / fantasy / mysticism",
-  "Зарубежное кино": "Foreign cinema",
-  "Зарубежное кино (DVD Video)": "Foreign Cinema (DVD Video)",
-  "Зарубежное кино (HD Video)": "Foreign cinema (HD Video)",
-  "Зарубежное кино (UHD Video)": "Foreign cinema (UHD Video)",
-  "Зарубежные Alternative, Punk, Independent": "Foreign Alternative, Punk, Independent",
-  "Зарубежные сериалы": "Foreign TV series",
-  "Зарубежные сериалы (HD Video)": "Foreign TV series (HD Video)",
-  "Зарубежные сериалы (UHD Video)": "Foreign TV series (UHD Video)",
-  "Зарубежные фильмы без перевода": "Foreign films without translation",
-  "Зарубежный Alternative, Punk, Independent (DVD Видео)": "Foreign Alternative, Punk, Independent (DVD Video)",
-  "Зарубежный Alternative, Punk, Independent (Видео)": "Foreign Alternative, Punk, Independent (Video)",
-  "Зарубежный Metal": "Foreign metal",
-  "Зарубежный Metal (DVD Видео)": "Foreign Metal (DVD Video)",
-  "Зарубежный R'n'B (lossless)": "Foreign R'n 'B (lossless)",
-  "Зарубежный R'n'B (lossy)": "Foreign R'n 'B (lossy)",
-  "Зарубежный Rock": "Foreign Rock",
-  "Зарубежный Rock (DVD Видео)": "Foreign Rock (DVD Video)",
-  "Зарубежный блюз": "Foreign blues",
-  "Зарубежный блюз (lossy)": "Foreign blues (lossy)",
-  "Зарубежный блюз (сборники; Tribute VA) (lossless)": "Foreign blues (collections; Tribute VA) (lossless)",
-  "Зарубежный джаз": "Foreign jazz",
-  "Зарубежный джаз (lossy)": "Foreign jazz (lossy)",
-  "Зарубежный и Отечественный Metal (оцифровки)": "Foreign and Domestic Metal (digitization)",
-  "Зарубежный и Отечественный Шансон, Авторская и Военная песня (DVD ..": "Foreign and Domestic Chanson, Author's and Military Song (DVD ..",
-  "Зарубежный и Отечественный Шансон, Авторская и Военная песня (Виде..": "Foreign and Domestic Chanson, Author's and Military Song (Vide..",
-  "Зарубежный рок (HD Видео)": "Foreign Rock (HD Video)",
-  "Зарубежный Рэп, Хип-Хоп (lossless)": "Foreign Rap, Hip-Hop (lossless)",
-  "Зарубежный Рэп, Хип-Хоп (lossy)": "Foreign Rap, Hip-Hop (lossy)",
-  "Зарубежный шансон (lossless)": "Foreign chanson (lossless)",
-  "Зарубежный шансон (lossy)": "Foreign chanson (lossy)",
-  "Звуки природы": "Nature sounds",
-  "Звуковые дорожки и Переводы": "Soundtracks & Translations",
-  "Звуковые дорожки и Переводы (Аниме)": "Soundtracks & Translations (Anime)",
-  "Звуковые эффекты": "Audio effects",
-  "Здоровье": "Health",
-  "Зимние виды спорта": "Winter Sports",
-  "Знаменитости и кумиры": "Celebrities & Idols",
-  "Игра на бас-гитаре": "Playing bass",
-  "Игра на гитаре": "Driving Guitar",
-  "Игра престолов / Game of Thrones": "Game of Thrones",
-  "Игра престолов / Game of Thrones (HD Video)": "Game of Thrones (HD Video)",
-  "Игровое видео": "Gaming Video",
-  "Игровые виды спорта": "Team sports",
-  "Игры PS1 для PSP": "PS1 PSP Games",
-  "Игры для Android": "Apps for Android",
-  "Игры для Apple Macintosh": "Apple Macintosh Games",
-  "Игры для iOS": "Games for Android",
-  "Игры для Linux": "for Linux",
-  "Игры для Linux с Wine, DOSBox и другими": "Linux games with Wine, DOSBox and others",
-  "Игры для Mac с Wineskin, DOSBox, Cider и другими": "Mac games with Wineskin, DOSBox, Cider, and more",
-  "Игры для Oculus Quest": "Oculus Quest Games",
-  "Игры для Symbian": "Symbian Games",
-  "Игры для Windows": "Windows Games",
-  "Игры для Windows Mobile": "Windows Mobile:",
-  "Игры для Windows и др. ОС (9 мая)": "Games for Windows and other OS (May 9)",
-  "Игры для консолей": "Console Games",
-  "Игры для мобильных устройств": "Mobile games for mobile devices",
-  "Изменение интерфейса ОС Windows": "Changing the Windows interface",
-  "Индийское кино": "Cinema of India",
-  "Индийское кино (DVD Video)": "Indian Cinema (DVD Video)",
-  "Индийское кино (HD Video)": "Indian Cinema (HD Video)",
-  "Инженерные и научные программы (видеоуроки)": "Engineering and Science Programs (Video Tutorials)",
-  "Инженерные и научные программы (книги)": "Engineering and scientific programs (books)",
-  "Иностранные короткометражные мультфильмы": "Foreign Short Films",
-  "Иностранные короткометражные мультфильмы (DVD)": "Foreign Short Cartoons (DVD)",
-  "Иностранные короткометражные мультфильмы (HD Video)": "Foreign Short Films (HD Video)",
-  "Иностранные мультфильмы": "Foreign cartoons",
-  "Иностранные мультфильмы (DVD)": "Foreign Cartoons (DVD)",
-  "Иностранные мультфильмы (HD Video)": "Foreign cartoons (HD Video)",
-  "Иностранные языки для взрослых": "Foreign languages for adults",
-  "Иностранные языки для детей": "Foreign languages for children",
-  "Инструментальная поп-музыка (оцифровки)": "Instrumental pop music (digitization)",
-  "Интерактивные обучающие и развивающие материалы": "Interactive training and development materials",
-  "Информационно-аналитические и общественно-политические (HD Video)": "Information-analytical and socio-political (HD Video)",
-  "Информация и диагностика": "Info and diagnostic",
-  "Искусствоведение. Культурология": "Art Studies. Cultural Studies",
-  "Ислам": "Islam",
-  "Испания": "ES",
-  "Испанские сериалы": "Spanish TV Shows",
-  "Испанский язык": "Español",
-  "Исторические источники (документы)": "Historical sources (documents)",
-  "Исторические источники (книги, периодика)": "Historical sources (books, periodicals)",
-  "Исторические науки": "History",
-  "Исторические персоны": "Historical persons",
-  "История (HD Video)": "History (HD Video)",
-  "История Азии и Африки": "History of Asia and Africa",
-  "История Америки, Австралии, Океании": "History of America, Australia, Oceania",
-  "История Второй мировой войны": "History of World War II",
-  "История Европы": "The history of Europe",
-  "История Нового и Новейшего времени": "Modern and Contemporary History",
-  "История России": "History of Russia",
-  "История России до 1917 года": "History of Russia before 1917",
-  "История России после 1991 года": "History of Russia after 1991",
-  "История стран бывшего СССР": "History of the countries of the former USSR",
-  "Италия": "Italy",
-  "Итальянская поп-музыка (lossless)": "Italian pop music (lossless)",
-  "Итальянская поп-музыка (lossy)": "Italian pop music (lossy)",
-  "Итальянские сериалы": "Italian TV Shows",
-  "Итальянский язык": "Italian",
-  "Иудаизм": "Jewish",
-  "Йога": "Yoga",
-  "Камерная и сольная инструментальная музыка (lossy)": "Chamber and solo instrumental music (lossy)",
-  "Камерная инструментальная музыка (lossless)": "Chamber instrumental music (lossless)",
-  "Караоке": "Noraebong",
-  "Каратэ": "Activities involving martial arts",
-  "Картинки": "Picture story",
-  "Карты прочие (астрономические, исторические, тематические)": "Other maps (astronomical, historical, thematic)",
-  "Карты, снабженные программной оболочкой": "Cards equipped with a software shell",
-  "Каталогизаторы и просмотрщики графики": "Cataloguers & Graphics Viewers",
-  "Квесты в стиле \"Поиск предметов\"": "Scavenger Hunt Quests",
-  "Керлинг": "Curling",
-  "Кино СССР": "Cinema of the USSR",
-  "Кино, театр, ТВ, мультипликация, цирк": "Cinema, theater, TV, animation, circus",
-  "Китайские сериалы": "Chinese TV Shows",
-  "Китайский язык": "中文",
-  "Клан Сопрано / The Sopranos": "The Sopranos",
-  "Классика в современной обработке, Classical Crossover (DVD Видео)": "Classical Crossover (DVD Video)",
-  "Классика в современной обработке, Classical Crossover (lossy и los..": "Classic in modern processing, Classical Crossover (lossy and los..",
-  "Классика в современной обработке, Classical Crossover (Видео)": "Classics in modern processing, Classical Crossover (Video)",
-  "Классика и классика в современной обработке (оцифровки)": "Classics and classics in modern processing (digitization)",
-  "Классика мирового кинематографа": "Classics of world cinema",
-  "Классика мирового кинематографа (DVD Video)": "Classics of World Cinema (DVD Video)",
-  "Классика мирового кинематографа (HD Video)": "Classics of world cinema (HD Video)",
-  "Классика мирового кинематографа (UHD Video)": "Classics of world cinema (UHD Video)",
-  "Классическая вокальная и хоровая музыка, Classical Crossover (Hi-R..": "Classical vocal and choral music, Classical Crossover (Hi-R..",
-  "Классическая и современная академическая музыка": "Classical and Contemporary Academic Music",
-  "Классическая и современная академическая музыка (DVD Видео)": "Classical and Contemporary Academic Music (DVD Video)",
-  "Классическая и современная академическая музыка (HD Видео)": "Classical and Contemporary Academic Music (HD Video)",
-  "Классическая и современная академическая музыка (Видео)": "Classical and Contemporary Academic Music (Video)",
-  "Классическая инструментальная музыка, Classical Crossover (Hi-Res)": "Classical Instrumental Music, Classical Crossover (Hi-Res)",
-  "Классическая музыка, Опера, Балет, Мюзикл (Неофициальные DVD Видео..": "Classical Music, Opera, Ballet, Musical (Unofficial DVD Videos..",
-  "Классические единоборства": "Classic martial arts",
-  "Клиническая медицина до 1980 года": "Clinical medicine until 1980",
-  "Клиническая медицина после 2000 года": "Clinical medicine after 2000",
-  "Клиническая медицина с 1980 по 2000 год": "Clinical medicine from 1980 to 2000",
-  "Клубный Чемпионат Мира 2025": "2025 Club World Cup",
-  "Книги и журналы (общий раздел)": "Books and magazines (general section)",
-  "Книги по ремонту/обслуживанию/эксплуатации ТС": "Vehicle repair/maintenance/operation books",
-  "Коллекции книг и библиотеки": "Book Collections & Libraries",
-  "Коллекционирование и вспомогательные ист. дисциплины": "Collecting and Auxiliary Historical Disciplines",
-  "Коллекционирование, увлечения и хобби": "Collecting, Hobbies & Hobbies",
-  "Комиксы других издательств": "Comics from other publishers",
-  "Комиксы издательства DC": "DC Comics",
-  "Комиксы издательства Marvel": "Marvel Comics",
-  "Комиксы на других языках": "Comics in other languages",
-  "Комиксы на русском языке": "Comics in Russian",
-  "Комиксы, манга, ранобэ": "Comics, Manga, Ranobe",
-  "Компоненты для сред программирования": "Components for programming environments",
-  "Компьютерная литература": "Computer Literature",
-  "Компьютерные видеоуроки и обучающие интерактивные DVD": "Computer Video Tutorials & Interactive DVDs",
-  "Компьютерные журналы и приложения к ним": "Computer logs and their attachments",
-  "Компьютерные сети и безопасность": "Computer Networks and Security",
-  "Конверсии Blu-Ray, ADVD и DVD-Audio": "Blu-ray, ADVD and DVD-Audio Conversions",
-  "Конверсии Quadraphonic": "Quadraphonic Conversions",
-  "Конверсии SACD": "SACD Conversions",
-  "Концерт для инструмента с оркестром (lossless)": "Concerto for instrument and orchestra (lossless)",
-  "Конькобежный спорт. Шорт-трек. Бобслей. Санный спорт. Скелетон": "Speed Skating. Short Track Speed Skating. Bobsleigh. Luge Skeleton",
-  "Корейские сериалы": "Korean TV Shows",
-  "Корейские сериалы (HD Video)": "Korean TV Shows (HD Video)",
-  "Короткий метр": "Short films",
-  "Короткий метр (Арт-хаус и авторское кино)": "Short Meter (Art House and Author's Cinema)",
-  "Красота. Уход. Домоводство": "Beauty. Care. Housekeeping",
-  "Криминальная документалистика (HD Video)": "Crime Documentary (HD Video)",
-  "Кружевоплетение": "Lace weaving",
-  "Кулинария": "Cooking",
-  "Кулинария (газеты и журналы)": "Cooking (newspapers and magazines)",
-  "Кулинария (книги)": "Cooking (books)",
-  "Кулинария. Цветоводство. Домоводство": "Cooking. Floriculture. Housekeeping",
-  "Культура. Искусство. История": "Culture. Art. History",
-  "КХЛ": "KHL",
-  "Латиноамериканская поп-музыка (lossless)": "Latin pop music (lossless)",
-  "Латиноамериканская поп-музыка (lossy)": "Latin pop music (lossy)",
-  "Легкая атлетика. Плавание. Гимнастика. Тяжелая атлетика. Гребля": "Athletics. Swimming. Gymnastics. Weightlifting - Rowing",
-  "Легкая атлетика. Плавание. Прыжки в воду. Синхронное плавание": "Athletics. Swimming. Diving. Synchronized swimming",
-  "Легкая атлетика. Плавание. Прыжки в воду. Синхронное плавание. Гим..": "Athletics. Swimming. Diving. Synchronized swimming. Gim..",
-  "Лейбл- и сцен-паки. Неофициальные сборники и ремастеринги. AI-музыка": "Label and scene packs. Unofficial collections and remasters. AI music",
-  "Лейбл-паки (lossless)": "Label packs (lossless)",
-  "Лейбл-паки, Сцен-паки (lossy)": "Label packs, Scene packs (lossy)",
-  "Лига Наций": "League of Nations",
-  "Лингвистика": "Linguistics",
-  "Литература документальная (9 мая)": "Non-fiction (May 9)",
-  "Литература художественная, ноты, комиксы, моделизм и пр. (9 мая)": "Literature, sheet music, comics, modeling, etc. (May 9)",
-  "Литературные журналы": "Literary magazines",
-  "Литературоведение": "Literary Criticism.",
-  "Логические игры": "Logic games",
-  "Лыжные гонки": "Cross-Country Skiing",
-  "Любительские видеоклипы": "Amateur Video Clips",
-  "Любительские фотографии": "Amateur photos",
-  "Лёгкая атлетика/Водные виды спорта": "Athletics/Water Sports",
-  "Манга (на иностранных языках)": "Manga (in foreign languages)",
-  "Манга (на русском языке)": "Manga (in Russian)",
-  "Маркетинг": "Marketing",
-  "Массаж": "Massage",
-  "Математика": "Mathematics",
-  "Материалы для мультимедиа и дизайна": "Multimedia and design materials",
-  "Материалы для создания меню и обложек DVD": "Materials for creating DVD menus and covers",
-  "Машиностроение": "Mechanical Engineering",
-  "Медико-биологические науки": "Life science related",
-  "Медицина - интерактивный софт": "Medicine - interactive software",
-  "Медицина и здоровье": "Medicine and Health",
-  "Медицина и стоматология": "Medical and dental",
-  "Международные отношения. Дипломатия": "International relations and diplomacy",
-  "Международные соревнования": "INTERNATIONAL COMPETITIONS",
-  "Международные турниры": "International tournaments",
-  "Менестрели и ролевики (lossy и lossless)": "Minstrels and RPGs (lossy and lossless)",
-  "Металлургия / Материаловедение": "Metallurgical and Materials Engineering",
-  "Методология и философия исторической науки": "Methodology and philosophy of historical science",
-  "Механика, сопротивление материалов": "Mechanics, Strength of Materials",
-  "Милитария": "Militaria",
-  "Мини-футбол/Пляжный футбол": "Futsal/Beach Soccer",
-  "Минусовки (lossy и lossless)": "Backing tracks (lossy and lossless)",
-  "Миссии, трафик, звуки, паки и утилиты для FS2004, FSX, P3D": "Missions, Traffic, Sounds, Packs and Utilities for FS2004, FSX, P3D",
-  "Многоканальная музыка в формате Dolby Atmos": "Multichannel music in Dolby Atmos format",
-  "Многопредметные коллекции (подборки)": "Multi-subject collections (selections)",
-  "Мода. Стиль. Этикет": "Fashion. Style. Etiquette",
-  "Моделизм": "Model building",
-  "Моды, дополнения, утилиты, патчи": "Mods, add-ons, utilities, patches",
-  "Московские тайны": "Moscow Mysteries",
-  "Мотоспорт": "Motorsport",
-  "Музыка (9 мая)": "Music (May 9)",
-  "Музыка lossless (ALAC)": "Music lossless (ALAC)",
-  "Музыка Lossy (AAC)": "Music by Lossy (AAC)",
-  "Музыка Lossy (AAC) (Singles, EPs)": "Music by Lossy (AAC) (Singles, EPs)",
-  "Музыка Lossy (AAC-iTunes)": "Lossy Music (AAC-iTunes)",
-  "Музыка для бальных танцев (lossy и lossless)": "Music for ballroom dancing (lossy and lossless)",
-  "Музыка других жанров (Hi-Res)": "Music of other genres (Hi-Res)",
-  "Музыка других жанров (оцифровки)": "Music of other genres (digitization)",
-  "Музыка других жанров, Разножанровые сборные концерты (HD видео)": "Music of other genres, Multi-genre combined concerts (HD video)",
-  "Музыка других жанров, Советская эстрада, ретро, романсы (DVD Видео..": "Music of other genres, Soviet pop, retro, romances (DVD Video..",
-  "Музыка других жанров, Советская эстрада, ретро, романсы (Видео)": "Music of other genres, Soviet pop, retro, romances (Video)",
-  "Музыкальная литература и Теория": "Musical Literature and Theory",
-  "Музыкальное DVD видео": "Music DVD Video",
-  "Музыкальное HD видео": "HD music video",
-  "Музыкальное SD видео": "Music SD Video",
-  "Музыкальное видео (9 мая)": "Music video (May 9)",
-  "Музыкальное видео HD для Apple TV": "HD Music Video for Apple TV",
-  "Музыкальное видео для iPod, iPhone, iPad": "Music Video for iPod, iPhone, iPad",
-  "Музыкальные библиотеки": "Music libraries",
-  "Музыкальные журналы": "Music magazines",
-  "Мультимедийки по ремонту/обслуживанию/эксплуатации ТС": "Vehicle repair/maintenance/operation multimedia",
-  "Мультимедийные и интерактивные издания": "Multimedia and interactive publications",
-  "Мультимедийные энциклопедии": "Multimedia encyclopedias",
-  "Мультиязычные сборники и курсы": "Multilingual collections and courses",
-  "Мультсериалы": "Animated series",
-  "Мультсериалы (DVD Video)": "Animated series (DVD Video)",
-  "Мультсериалы (HD Video)": "Animated series (HD Video)",
-  "Мультсериалы (SD Video)": "Animated series (SD Video)",
-  "Мультсериалы (UHD Video)": "Animated series (UHD Video)",
-  "Мультфильмы": "Cartoons",
-  "Мультфильмы (UHD Video)": "Cartoons (UHD Video)",
-  "Мультфильмы HD для Apple TV": "HD Cartoons for Apple TV",
-  "Мультфильмы без перевода": "Cartoons without translation",
-  "Мультфильмы Ближнего Зарубежья": "Near Abroad Cartoons",
-  "Мультфильмы для iPod, iPhone, iPad": "Cartoons for iPod, iPhone, iPad",
-  "Мультфильмы для PSP": "Cartoons for PSP",
-  "Мюзикл (lossy и lossless)": "Musical (lossy and lossless)",
-  "Наруто": "Naruto",
-  "Настольные игры": "Table games",
-  "Нативные игры для Linux": "Native games for Linux",
-  "Нативные игры для Mac": "Native games for Mac",
-  "Научная медицинская периодика (газеты и журналы)": "Scientific medical periodicals (newspapers and magazines)",
-  "Научно-популярная и познавательная литература (для детей)": "Non-fiction and educational literature (for children)",
-  "Наше кино": "Our cinema",
-  "Наше кино (DVD Video)": "Our Cinema (DVD Video)",
-  "Наше кино (HD Video)": "Our Cinema (HD Video)",
-  "Наше кино (UHD Video)": "Our Cinema (UHD Video)",
-  "Некондиционное видео - Документальные (HD Video)": "Substandard Video - Documentary (HD Video)",
-  "Некондиционное музыкальное видео (Видео, DVD видео, HD видео)": "Substandard music video (Video, DVD video, HD video)",
-  "Некрасивая подружка": "Ugly girlfriend",
-  "Немецкий язык": "German Language",
-  "Неоригинальные каталоги по подбору запчастей": "Aftermarket parts catalogues",
-  "Неофициальные DVD видео": "Unofficial DVD Videos",
-  "Неофициальные конверсии цифровых форматов": "Unofficial Conversions of Digital Formats",
-  "Неофициальные саундтреки к играм (lossy)": "Unofficial game soundtracks (lossy)",
-  "Неофициальные саундтреки к фильмам и сериалам (lossy)": "Unofficial soundtracks for films and TV series (lossy)",
-  "Неофициальные сборники (lossy)": "Unofficial collections (lossy)",
-  "Неофициальные сборники и ремастеринги (lossless)": "Unofficial lossless compilations and remasters",
-  "Нетрадиционная и народная медицина": "Alternative and Traditional Medicine",
-  "Нетрадиционные религиозные, духовные и мистические учения": "Unconventional religious, spiritual and mystical teachings",
-  "Нефтяная, газовая и химическая промышленность": "oil, gas, chemical industry",
-  "Новинки": "New Releases",
-  "Новинки и сериалы в стадии показа": "Novelties and TV shows in the air",
-  "Новинки и сериалы в стадии показа (HD Video)": "Novelties and TV shows in the air (HD Video)",
-  "Новинки и сериалы в стадии показа (UHD Video)": "Novelties and TV shows in the air (UHD Video)",
-  "Нормативная документация": "Normative documentation",
-  "Ноты и Музыкальная литература": "Sheet Music & Musical Literature",
-  "НХЛ (до 2011/12)": "NHL (until 2011/12)",
-  "НХЛ (с 2013)": "NHL (since 2013)",
-  "Обзорные и аналитические передачи": "Review and analytical programs",
-  "Обзорные и аналитические передачи 2018-2026": "Review and analytical programs 2018-2026",
-  "Обои": "Wallpapers",
-  "Обои и темы": "Wallpapers & Themes",
-  "Обои, сканы, аватары, арт": "Wallpaper, scans, avatars, art",
-  "Образование": "Education",
-  "Обучающие издания для детей": "Educational publications for children",
-  "Общая и прикладная психология": "General and Applied Psychology",
-  "Оздоровительные практики": "Wellness practices",
-  "Онгоинги (HD Video)": "Ongoings (HD Video)",
-  "Опера (lossless)": "Opera (lossless)",
-  "Опера, Оперетта и Мюзикл (DVD Видео)": "Opera, Operetta and Musical (DVD Video)",
-  "Опера, Оперетта и Мюзикл (HD Видео)": "Opera, Operetta and Musical (HD Video)",
-  "Опера, Оперетта и Мюзикл (Видео)": "Opera, Operetta and Musical (Video)",
-  "Операционные системы (Linux, Unix)": "Operating systems (Linux, Unix)",
-  "Операционные системы выпущенные до Windows XP": "Operating systems released before Windows XP",
-  "Операционные системы от Microsoft": "Operating Systems by Microsoft",
-  "Оригинальные диски к компьютерам и комплектующим": "Genuine Computer & Hardware Drives",
-  "Оригинальные каталоги по подбору запчастей": "Original catalogues for the selection of spare parts",
-  "Оригинальные образы Windows": "Original Windows Images",
-  "Оркестровая музыка (lossless)": "Orchestral music (lossless)",
-  "Оркестровая музыка (lossy)": "Orchestral music (lossy)",
-  "ОС и программы семейства UNIX": "OS and programs of the UNIX family",
-  "ОС и серверные программы Microsoft": "Microsoft OS and Server Programs",
-  "Остальные платформы": "Other platforms",
-  "Отечественная поп-музыка": "Domestic pop music",
-  "Отечественная поп-музыка (DVD Видео)": "Domestic Pop Music (DVD Video)",
-  "Отечественная поп-музыка (HD Видео)": "Domestic pop music (HD Video)",
-  "Отечественная поп-музыка (Видео)": "Domestic Pop Music (Video)",
-  "Отечественная поп-музыка (оцифровки)": "Domestic pop music (digitization)",
-  "Отечественная рок-музыка (оцифровки)": "Domestic rock music (digitization)",
-  "Отечественная фантастика / фэнтези / мистика": "Domestic fiction / fantasy / mysticism",
-  "Отечественные мультфильмы": "Domestic cartoons",
-  "Отечественные мультфильмы (DVD)": "Domestic cartoons (DVD)",
-  "Отечественные мультфильмы (HD Video)": "Domestic cartoons (HD Video)",
-  "Отечественные полнометражные мультфильмы": "Domestic full-length cartoons",
-  "Отечественный R'n'B (lossy)": "Domestic R'n 'B (lossy)",
-  "Отечественный Reggae, Ska, Dub (lossy и lossless)": "Domestic Reggae, Ska, Dub (lossy and lossless)",
-  "Отечественный Rock, Metal": "Domestic Rock, Metal",
-  "Отечественный блюз (lossless)": "Domestic blues (lossless)",
-  "Отечественный блюз (lossy)": "Domestic blues (lossy)",
-  "Отечественный джаз (lossless)": "Domestic jazz (lossless)",
-  "Отечественный джаз (lossy)": "Domestic jazz (lossy)",
-  "Отечественный джаз и блюз": "Domestic jazz and blues",
-  "Отечественный рок (HD видео)": "Domestic rock (HD video)",
-  "Отечественный Рок, Метал, Панк, Альтернатива (DVD Видео)": "Domestic Rock, Metal, Punk, Alternative (DVD Video)",
-  "Отечественный Рок, Панк, Альтернатива (Видео)": "Domestic Rock, Punk, Alternative (Video)",
-  "Отечественный Рэп, Хип-Хоп (lossy)": "Domestic Rap, Hip-Hop (lossy)",
-  "Отечественный Рэп, Хип-Хоп, R'n'B (lossless)": "Domestic Rap, Hip-Hop, R'n 'B (lossless)",
-  "Отечественный шансон (lossless)": "Domestic chanson (lossless)",
-  "Отечественный шансон (lossy)": "Domestic chanson (lossy)",
-  "Отчеты о встречах": "Meeting Reports",
-  "Офисные программы (Mac OS)": "Office programs (Mac OS)",
-  "Офисные программы Microsoft": "Microsoft Office Programs",
-  "Офисные системы": "OFFICE SYSTEMS",
-  "Официальные апскейлы (Blu-ray, HDTV, WEB-DL)": "Official upscales (Blu-ray, HDTV, WEB-DL)",
-  "Официальные сборники векторных клипартов": "Official collections of vector cliparts",
-  "Охота": "Sporting",
-  "Охота и рыбалка": "Hunting and fishing",
-  "Оцифровки с аналоговых носителей": "Digitization from analog media",
-  "Парады Победы. Минуты молчания (9 мая)": "Victory Parades - Minutes of Silence (9 May)",
-  "Песенники (Songbooks)": "Songbooks",
-  "Пикап, знакомства": "Pickup, dating",
-  "Плагины для обработки звука": "Plugins for sound processing",
-  "Плагины для программ компании Adobe": "Adobe Software Plugins",
-  "Плагины для программ компании Adobe (Mac OS)": "Plug-ins for Adobe software (Mac OS)",
-  "ПО для защиты компьютера (Антивирусное ПО, Фаерволлы)": "Computer security software (Antivirus software, Firewalls)",
-  "По законам военного времени": "According to the laws of wartime",
-  "Покемоны": "Pokemon",
-  "Покер": "Poker",
-  "Политология": "Political Science",
-  "Полные собрания сочинений и многодисковые издания (lossless)": "Complete Collections of Works and Multi-Disc Editions (lossless)",
-  "Полные собрания сочинений и многодисковые издания (lossy)": "Complete Collections of Works and Multi-Disc Publications (lossy)",
-  "Поп-музыка (Hi-Res)": "Pop (Hi-Res)",
-  "Популярная медицинская периодика (газеты и журналы)": "Popular medical periodicals (newspapers and magazines)",
-  "Популярная музыка России и стран бывшего СССР (lossless)": "Popular music of Russia and the countries of the former USSR (lossless)",
-  "Популярная музыка России и стран бывшего СССР (lossy)": "Popular music of Russia and the countries of the former USSR (lossy)",
-  "Популярная музыка России и стран бывшего СССР (сборники) (lossy)": "Popular Music of Russia & Former USSR (compilations) (lossy)",
-  "Популярная психология": "Popular Psychology",
-  "Популярные книги о медицине и здоровье": "Popular Books on Medicine & Health",
-  "Пошаговые стратегии": "Turn-Based Strategy",
-  "Приключения": "Adventure",
-  "Приключения и квесты": "Adventure & Quests",
-  "Приложения для Android": "Android Apps",
-  "Приложения для Java": "Java Apps",
-  "Приложения для Symbian": "Symbian Apps",
-  "Приложения для Windows Mobile": "Windows Mobile Apps",
-  "Приложения для мобильных устройств": "Mobile Apps",
-  "Приусадебное хозяйство / Цветоводство": "Gardening / Floriculture",
-  "Программирование (видеоуроки)": "Programming (video tutorials)",
-  "Программирование (книги)": "Programming (books)",
-  "Программное обеспечение (Linux, Unix)": "Software (Linux, Unix)",
-  "Программные комплекты": "Software Bundles",
-  "Программы для iOS": "iOS Software",
-  "Программы для Mac OS": "Mac OS Software",
-  "Программы для архитекторов и строителей": "Software for Architects & Builders",
-  "Программы для верстки, печати и работы со шрифтами": "Layout, Printing & Font Software",
-  "Программы для интернет и сетей": "Internet & Network Software",
-  "Программы для интернета и сетей (Mac OS)": "Internet & Network Software (Mac OS)",
-  "Программы для настройки и оптимизации ОС": "OS Tweaking & Optimization Software",
-  "Программы для просмотра и обработки видео (Mac OS)": "Video Playback & Editing Software (Mac OS)",
-  "Программы для работы с мультимедиа и 3D": "Multimedia & 3D Software",
-  "Программы для создания и обработки графики (Mac OS)": "Graphics Software (Mac OS)",
-  "Программы от Microsoft": "Microsoft Software",
-  "Программы по диагностике и ремонту": "Diagnostic & Repair Software",
-  "Продажи, бизнес": "Sales, Business",
-  "Прочая автомобильная литература": "Other Automotive Literature",
-  "Прочая литература": "Other Literature",
-  "Прочее для Microsoft Flight Simulator, Prepar3D, X-Plane": "Other Add-ons for Microsoft Flight Simulator, Prepar3D, X-Plane",
-  "Прочее для Windows-игр": "Other Windows Game Add-ons",
-  "Прочие векторные клипарты": "Other Vector Clip Art",
-  "Прочие жанры (Неофициальные DVD Видео)": "Other Genres (Unofficial DVD Video)",
-  "Прочие растровые клипарты": "Other Raster Clip Art",
-  "Прочие сборники футажей": "Other Footage Collections",
-  "Прочие справочные системы": "Other Reference Software",
-  "Прочие хобби и игры": "Other Hobbies & Games",
-  "Прошивки для телефонов": "Phone Firmware",
-  "Психоактивные аудиопрограммы": "Psychoactive Audio Programs",
-  "Психодиагностика и психокоррекция": "Psychodiagnostics & Psychocorrection",
-  "Психология": "Psychology",
-  "Психология преступления": "Psychology of Crime",
-  "Психотерапия и клиническая психология": "Psychotherapy & Clinical Psychology",
-  "Психотерапия и консультирование": "Psychotherapy & Counseling",
-  "Публикации и учебные материалы (тексты)": "Publications & Study Materials (texts)",
-  "Публицистика, журналистика": "Essays & Journalism",
-  "Путешествия и туризм": "Travel & Tourism",
-  "Путешествия и туризм (HD Video)": "Travel & Tourism (HD Video)",
-  "Работа с PDF и DjVu": "PDF & DjVu Tools",
-  "Работа с видео": "Video Editing",
-  "Работа с жёстким диском": "Hard Drive Tools",
-  "Работа с носителями информации": "Storage Media Tools",
-  "Работа с оружием": "Weapons Work",
-  "Работа со звуком": "Audio Editing",
-  "Радиоспектакли, история, мемуары": "Radio Dramas, History, Memoirs",
-  "Развлекательные передачи": "Entertainment Shows",
-  "Развлекательные телепередачи и шоу, приколы и юмор": "Entertainment TV Shows, Pranks & Humor",
-  "Разное (Веб-разработка и программирование)": "Miscellaneous (Web Development & Programming)",
-  "Разное (иностранные языки)": "Miscellaneous (foreign languages)",
-  "Разное (книги)": "Miscellaneous (books)",
-  "Разное (Компьютерные видеоуроки)": "Miscellaneous (Computer Video Tutorials)",
-  "Разное (Материалы для мультимедиа и дизайна)": "Miscellaneous (Multimedia & Design Materials)",
-  "Разное (открытки, обои, картинки, видео и пр.) [НГ]": "Miscellaneous (postcards, wallpapers, pictures, video, etc.) [New Year]",
-  "Разное (Программы для работы с мультимедиа и 3D)": "Miscellaneous (Multimedia & 3D Software)",
-  "Разное (Программы для работы со звуком)": "Miscellaneous (Audio Software)",
-  "Разное (раздачи)": "Miscellaneous (torrents)",
-  "Разное (сборки All-in-One, пакеты обновлений, утилиты, и прочее)": "Miscellaneous (All-in-One builds, update packs, utilities, etc.)",
-  "Разное (Системные программы под Windows)": "Miscellaneous (Windows System Software)",
-  "Разное (Системы для бизнеса, офиса, научной и проектной работы)": "Miscellaneous (Business, Office & Scientific Software)",
-  "Разное - системы навигации и карты": "Miscellaneous - Navigation Systems & Maps",
-  "Разное для iOS": "Miscellaneous for iOS",
-  "Разное: фото, картинки, аудиозаписи, видео и др. (9 мая)": "Miscellaneous: photos, pictures, audio, video, etc. (May 9)",
-  "Разножанровые сборные концерты и сборники видеоклипов (DVD Видео)": "Multi-genre Concerts & Video Clip Compilations (DVD Video)",
-  "Разножанровые сборные концерты и сборники видеоклипов (Видео)": "Multi-genre Concerts & Video Clip Compilations (Video)",
-  "Рамки, шаблоны, текстуры и фоны": "Frames, Templates, Textures & Backgrounds",
-  "Ранобэ": "Light Novels",
-  "Распознавание текста, звука и синтез речи": "Text/Speech Recognition & Speech Synthesis",
-  "Растения и животные": "Plants & Animals",
-  "Регби": "Rugby",
-  "Редакторы видео": "Video Editors",
-  "Резервное копирование": "Backup",
-  "Религии": "Religions",
-  "Религии Индии, Тибета и Восточной Азии": "Religions of India, Tibet & East Asia",
-  "Религиоведение. История Религии": "Religious Studies. History of Religion",
-  "Ремонт и эксплуатация транспортных средств": "Vehicle Repair & Operation",
-  "Ремонт, частное строительство, дизайн интерьеров": "Renovation, Private Construction, Interior Design",
-  "Рестлинг": "Wrestling",
-  "Рисование": "Drawing",
-  "Рисунок, графический дизайн": "Drawing, Graphic Design",
-  "Ролевые игры": "Role-Playing Games",
-  "Россия 2025-2026": "Russia 2025-2026",
-  "Россия 2026-2027": "Russia 2026-2027",
-  "Россия/СССР": "Russia/USSR",
-  "Рукопашный бой": "Hand-to-Hand Combat",
-  "Русификаторы": "Russification Packs",
-  "Русская литература": "Russian Literature",
-  "Русские сериалы": "Russian TV Series",
-  "Русские сериалы (DVD Video)": "Russian TV Series (DVD Video)",
-  "Русские сериалы (HD Video)": "Russian TV Series (HD Video)",
-  "Русские сериалы (UHD Video)": "Russian TV Series (UHD Video)",
-  "Русский стиль": "Russian Style",
-  "Русский язык как иностранный": "Russian as a Foreign Language",
-  "Рыболовство и подводная охота": "Fishing & Spearfishing",
-  "Рэп, Хип-Хоп, R'n'B": "Rap, Hip-Hop, R'n'B",
-  "Самиздат и книги, изданные за счет авторов": "Self-Published & Author-Funded Books",
-  "Самиздат, статьи из журналов, фрагменты книг, любительские перевод..": "Self-published works, magazine articles, book excerpts, amateur translations..",
-  "Самолёты и вертолёты для FS2004, FSX, P3D": "Aircraft & Helicopters for FS2004, FSX, P3D",
-  "Самолёты и вертолёты для X-Plane": "Aircraft & Helicopters for X-Plane",
-  "Саморазвитие и самосовершенствование": "Self-Development & Self-Improvement",
-  "Самоучители и Школы": "Self-Study Guides & Schools",
-  "САПР (общие и машиностроительные)": "CAD (general & mechanical engineering)",
-  "САПР (электроника, автоматика, ГАП)": "CAD (electronics, automation, FMS)",
-  "Саундтреки (Hi-Res)": "Soundtracks (Hi-Res)",
-  "Саундтреки и мюзиклы (оцифровки)": "Soundtracks & Musicals (digitizations)",
-  "Саундтреки к аниме (lossless)": "Anime Soundtracks (lossless)",
-  "Саундтреки к аниме (lossy)": "Anime Soundtracks (lossy)",
-  "Саундтреки к зарубежным фильмам (lossless)": "Foreign Movie Soundtracks (lossless)",
-  "Саундтреки к зарубежным фильмам (lossy)": "Foreign Movie Soundtracks (lossy)",
-  "Саундтреки к играм (lossless)": "Game Soundtracks (lossless)",
-  "Саундтреки к играм (lossy)": "Game Soundtracks (lossy)",
-  "Саундтреки к мультфильмам (lossy и lossless)": "Cartoon Soundtracks (lossy & lossless)",
-  "Саундтреки к отечественным фильмам (lossless)": "Domestic Movie Soundtracks (lossless)",
-  "Саундтреки к отечественным фильмам (lossy)": "Domestic Movie Soundtracks (lossy)",
-  "Саундтреки к сериалам (lossless)": "TV Series Soundtracks (lossless)",
-  "Саундтреки к сериалам (lossy)": "TV Series Soundtracks (lossy)",
-  "Саундтреки, караоке и мюзиклы": "Soundtracks, Karaoke & Musicals",
-  "Сборки Windows 8 и далее": "Windows 8+ Builds",
-  "Сборки Windows XP - Windows 7": "Windows XP - Windows 7 Builds",
-  "Сборники (lossless)": "Compilations (lossless)",
-  "Сборники (lossy)": "Compilations (lossy)",
-  "Сборники зарубежного джаза (lossless)": "Foreign Jazz Compilations (lossless)",
-  "Сборники зарубежного рока (lossless)": "Foreign Rock Compilations (lossless)",
-  "Сборники зарубежного рока (lossy)": "Foreign Rock Compilations (lossy)",
-  "Сборники мультфильмов": "Cartoon Compilations",
-  "Сборники отечественного шансона (lossy)": "Domestic Chanson Compilations (lossy)",
-  "Сборники песен для детей (lossy и lossless)": "Children's Song Compilations (lossy & lossless)",
-  "Сборники фильмов": "Movie Compilations",
-  "Сварка / Пайка / Неразрушающий контроль": "Welding / Soldering / Non-Destructive Testing",
-  "Сверхъестественное / Supernatural": "Supernatural",
-  "Сверхъестественное / Supernatural (HD Video)": "Supernatural (HD Video)",
-  "Секретные материалы / The X-Files": "The X-Files",
-  "Секретные материалы / The X-Files (HD Video)": "The X-Files (HD Video)",
-  "Сексология. Взаимоотношения полов (18+)": "Sexology. Relationships (18+)",
-  "Сельский детектив": "Rural Detective",
-  "Сельское хозяйство и пищевая промышленность": "Agriculture & Food Industry",
-  "Серверное ПО для Windows": "Windows Server Software",
-  "Серверные ОС (оригинальные + сборки)": "Server OS (original + builds)",
-  "Сервисное обслуживание компьютера": "Computer Maintenance",
-  "Сериалы HD для Apple TV": "HD TV Series for Apple TV",
-  "Сериалы Австралии и Новой Зеландии": "Australian & New Zealand TV Series",
-  "Сериалы Австралии и Новой Зеландии (HD Video)": "Australian & New Zealand TV Series (HD Video)",
-  "Сериалы Австралии и Новой Зеландии (UHD Video)": "Australian & New Zealand TV Series (UHD Video)",
-  "Сериалы Аргентины": "Argentine TV Series",
-  "Сериалы Ближнего Зарубежья": "Former Soviet States TV Series",
-  "Сериалы Ближнего Зарубежья (HD Video)": "Former Soviet States TV Series (HD Video)",
-  "Сериалы Бразилии": "Brazilian TV Series",
-  "Сериалы Великобритании и Ирландии": "UK & Irish TV Series",
-  "Сериалы Великобритании и Ирландии (HD Video)": "UK & Irish TV Series (HD Video)",
-  "Сериалы Великобритании и Ирландии (UHD Video)": "UK & Irish TV Series (UHD Video)",
-  "Сериалы Венесуэлы": "Venezuelan TV Series",
-  "Сериалы для iPod, iPhone, iPad": "TV Series for iPod, iPhone, iPad",
-  "Сериалы для PSP": "TV Series for PSP",
-  "Сериалы Индии": "Indian TV Series",
-  "Сериалы Колумбии": "Colombian TV Series",
-  "Сериалы Латинской Америки с озвучкой (раздачи папками)": "Latin American TV Series, dubbed (folder releases)",
-  "Сериалы Латинской Америки с субтитрами": "Latin American TV Series, subtitled",
-  "Сериалы Латинской Америки, Турции и Индии": "Latin American, Turkish & Indian TV Series",
-  "Сериалы Мексики": "Mexican TV Series",
-  "Сериалы совместного производства": "Co-produced TV Series",
-  "Сериалы совместного производства нескольких стран": "Multi-country Co-produced TV Series",
-  "Сериалы совместного производства нескольких стран (HD Video)": "Multi-country Co-produced TV Series (HD Video)",
-  "Сериалы совместного производства нескольких стран (UHD Video)": "Multi-country Co-produced TV Series (UHD Video)",
-  "Сериалы стран Африки, Ближнего и Среднего Востока": "African & Middle Eastern TV Series",
-  "Сериалы стран Африки, Ближнего и Среднего Востока (HD Video)": "African & Middle Eastern TV Series (HD Video)",
-  "Сериалы США и Канады": "US & Canadian TV Series",
-  "Сериалы США и Канады (HD Video)": "US & Canadian TV Series (HD Video)",
-  "Сериалы США и Канады (UHD Video)": "US & Canadian TV Series (UHD Video)",
-  "Сериалы Таиланда, Индонезии, Сингапура": "Thai, Indonesian & Singaporean TV Series",
-  "Сериалы Турции": "Turkish TV Series",
-  "Сети / VoIP": "Networks / VoIP",
-  "Симуляторы": "Simulators",
-  "Системные программы": "System Software",
-  "Системные программы (Mac OS)": "System Software (Mac OS)",
-  "Системы для бизнеса": "Business Software",
-  "Системы для бизнеса, офиса, научной и проектной работы": "Business, Office & Scientific/Engineering Software",
-  "Системы для научной работы": "Scientific Software",
-  "Системы управления базами данных": "Database Management Systems",
-  "Скандинавские сериалы": "Scandinavian TV Series",
-  "Скандинавские сериалы (HD Video)": "Scandinavian TV Series (HD Video)",
-  "Сканирование, обработка сканов": "Scanning & Scan Processing",
-  "Скринсейверы": "Screensavers",
-  "Скрипты и движки сайтов, CMS а также расширения к ним": "Site Scripts, Engines, CMS & Extensions",
-  "След": "The Trace",
-  "Словари, переводчики": "Dictionaries, Translators",
-  "Смешанные единоборства и K-1": "MMA & K-1",
-  "Смешанные стили": "Mixed Styles",
-  "СМИ": "Media",
-  "Советская эстрада, ретро, романсы (lossless)": "Soviet Pop, Retro, Romances (lossless)",
-  "Советская эстрада, ретро, романсы (lossy)": "Soviet Pop, Retro, Romances (lossy)",
-  "Советская эстрада, ретро, романсы (оцифровки)": "Soviet Pop, Retro, Romances (digitizations)",
-  "Создание BD/HD/DVD-видео": "BD/HD/DVD Video Authoring",
-  "Сольная инструментальная музыка (lossless)": "Solo Instrumental Music (lossless)",
-  "Софт для работы с телефоном": "Phone Utility Software",
-  "Социальная психология и психология отношений": "Social Psychology & Relationship Psychology",
-  "Социология": "Sociology",
-  "Спектакли без перевода": "Plays without Translation",
-  "Спецслужбы мира": "World Intelligence Agencies",
-  "Спорт (видео)": "Sports (video)",
-  "Спорт, физическая культура, боевые искусства": "Sports, Physical Education, Martial Arts",
-  "Спортивная пресса": "Sports Press",
-  "Спортивные турниры, фильмы и передачи": "Sports Tournaments, Movies & Shows",
-  "Средние века": "Middle Ages",
-  "Среды программирования, компиляторы и вспомогательные программы": "Programming Environments, Compilers & Utilities",
-  "СССР - Канада": "USSR - Canada",
-  "Старые игры (Аркады)": "Old Games (Arcade)",
-  "Старые игры (Приключения и квесты)": "Old Games (Adventure & Quests)",
-  "Старые игры (Ролевые игры)": "Old Games (RPG)",
-  "Старые игры (Симуляторы)": "Old Games (Simulators)",
-  "Старые игры (Стратегии)": "Old Games (Strategy)",
-  "Старые игры (Экшены)": "Old Games (Action)",
-  "Стратегии в реальном времени": "Real-Time Strategy",
-  "Стрелковое оружие": "Firearms",
-  "Строительство, ремонт и дизайн": "Construction, Renovation & Design",
-  "СУБД": "DBMS",
-  "Схемы и сервис-мануалы (оригинальная документация)": "Schematics & Service Manuals (original documentation)",
-  "Сценарии, меши и аэропорты для FS2004, FSX, P3D": "Scenery, Meshes & Airports for FS2004, FSX, P3D",
-  "Сценарии, миссии, трафик, звуки, паки и утилиты для X-Plane": "Scenery, Missions, Traffic, Sounds, Packs & Utilities for X-Plane",
-  "Танец живота": "Belly Dance",
-  "Танцы, разное": "Dance, Miscellaneous",
-  "Твин пикс / Twin Peaks": "Twin Peaks",
-  "Твин пикс / Twin Peaks (HD Video)": "Twin Peaks (HD Video)",
-  "Театр": "Theater",
-  "Текстовые редакторы с подсветкой": "Syntax-Highlighting Text Editors",
-  "Тематические коллекции (подборки)": "Themed Collections (compilations)",
-  "Теннис": "Tennis",
-  "Теннис. Настольный теннис. Бадминтон": "Tennis. Table Tennis. Badminton",
-  "Теория большого взрыва + Детство Шелдона": "The Big Bang Theory + Young Sheldon",
-  "Теория Большого Взрыва / The Big Bang Theory (HD Video)": "The Big Bang Theory (HD Video)",
-  "Тест драйв/Обзоры/Автосалоны": "Test Drives / Reviews / Auto Shows",
-  "Тестовые диски для настройки аудио/видео аппаратуры": "Test Discs for Audio/Video Equipment Calibration",
-  "Товарищеские турниры и матчи": "Friendly Tournaments & Matches",
-  "Точные, естественные и инженерные науки": "Exact, Natural & Engineering Sciences",
-  "Трейлеры и дополнительные материалы к фильмам": "Trailers & Bonus Movie Materials",
-  "Тренинг и коучинг": "Training & Coaching",
-  "Тюнинг, чиптюнинг, настройка": "Tuning, Chiptuning, Adjustment",
-  "Тюнинг/форсаж": "Tuning/Forced Induction",
-  "Ударные инструменты": "Drums & Percussion",
-  "Ударные стили": "Striking Styles",
-  "Украина": "Ukraine",
-  "Уличные и клубные танцы": "Street & Club Dance",
-  "Универ / Универ. Новая общага / СашаТаня": "Univer / Univer. New Dorm / SashaTanya",
-  "Уход за собой": "Self-Care",
-  "Учебная литература для детского сада и начальной школы (до 4 класс..": "Educational Literature for Preschool & Elementary School (up to 4th grade)",
-  "Учебная литература для старших классов (5-11 класс)": "Educational Literature for Grades 5-11",
-  "Учебно-методическая литература": "Educational & Methodological Literature",
-  "Учебные видео для детей": "Educational Videos for Children",
-  "Учет, утилиты и прочее": "Accounting, Utilities & Miscellaneous",
-  "Учителям и педагогам": "For Teachers & Educators",
-  "Ушу": "Wushu",
-  "Файтинги": "Fighting Games",
-  "Фантастика, фэнтези, мистика, ужасы, фанфики": "Sci-Fi, Fantasy, Mystery, Horror, Fan Fiction",
-  "Фармация и фармакология": "Pharmacy & Pharmacology",
-  "Фехтование. Стрельба. Стрельба из лука. Современное пятиборье": "Fencing. Shooting. Archery. Modern Pentathlon",
-  "Фигурное катание": "Figure Skating",
-  "Физика": "Physics",
-  "Физкультура, фитнес, бодибилдинг": "Physical Education, Fitness, Bodybuilding",
-  "Философия": "Philosophy",
-  "Фильмы 1991-2000": "Movies 1991-2000",
-  "Фильмы 2001-2005": "Movies 2001-2005",
-  "Фильмы 2006-2010": "Movies 2006-2010",
-  "Фильмы 2011-2015": "Movies 2011-2015",
-  "Фильмы 2016-2020": "Movies 2016-2020",
-  "Фильмы 2021-2025": "Movies 2021-2025",
-  "Фильмы 2026": "Movies 2026",
-  "Фильмы HD для Apple TV": "HD Movies for Apple TV",
-  "Фильмы ближнего зарубежья": "Former Soviet States Movies",
-  "Фильмы Ближнего Зарубежья (DVD Video)": "Former Soviet States Movies (DVD Video)",
-  "Фильмы Ближнего Зарубежья (HD Video)": "Former Soviet States Movies (HD Video)",
-  "Фильмы для iPod, iPhone, iPad": "Movies for iPod, iPhone, iPad",
-  "Фильмы для PSP": "Movies for PSP",
-  "Фильмы до 1990 года": "Movies Before 1990",
-  "Фильмы и передачи по авто/мото": "Auto/Moto Movies & Shows",
-  "Фильмы России и СССР на национальных языках [без перевода]": "Russian & USSR Movies in National Languages [no translation]",
-  "Финансы": "Finance",
-  "Финский язык": "Finnish",
-  "Фитнес - Кардио-Силовые Тренировки": "Fitness - Cardio & Strength Training",
-  "Фитнес - Разум и Тело": "Fitness - Mind & Body",
-  "Фламенко и акустическая гитара (lossless)": "Flamenco & Acoustic Guitar (lossless)",
-  "Фламенко и акустическая гитара (lossy)": "Flamenco & Acoustic Guitar (lossy)",
-  "Флора и фауна (HD Video)": "Flora & Fauna (HD Video)",
-  "Фокусы и трюки": "Magic Tricks & Stunts",
-  "Фольклор, Народная и Этническая музыка": "Folk & Ethnic Music",
-  "Фольклор, народная и этническая музыка (оцифровки)": "Folk & Ethnic Music (digitizations)",
-  "Фольклор, Народная и Этническая музыка и Flamenco (DVD Видео)": "Folk, Ethnic Music & Flamenco (DVD Video)",
-  "Фольклор, Народная и Этническая музыка и фламенко (Видео)": "Folk, Ethnic Music & Flamenco (Video)",
-  "Фольклор, Народная, Этническая музыка и Flamenco (HD Видео)": "Folk, Ethnic Music & Flamenco (HD Video)",
-  "Фольклор. Эпос. Мифология": "Folklore. Epic. Mythology",
-  "Фольклорная, Народная, Эстрадная музыка Кавказа и Закавказья (loss..": "Folk & Pop Music of the Caucasus (lossy & lossless)",
-  "Формула 1 (до 2011 вкл.)": "Formula 1 (up to 2011 incl.)",
-  "Формула-1 (2012-2025)": "Formula 1 (2012-2025)",
-  "Формула-1 (2026)": "Formula 1 (2026)",
-  "Форс-мажоры / Костюмы в законе / Suits": "Suits",
-  "Фото знаменитостей": "Celebrity Photos",
-  "Фото и видеосъемка": "Photography & Videography",
-  "Франция": "France",
-  "Французский язык": "French",
-  "Футажи": "Footage",
-  "Футбол (книги и журналы)": "Football (books & magazines)",
-  "Футбол. Баскетбол. Волейбол. Гандбол. Водное поло. Регби. Хоккей н..": "Football. Basketball. Volleyball. Handball. Water Polo. Rugby. Field Hockey",
-  "Хакинг и безопасность": "Hacking & Security",
-  "Химия / Биохимия": "Chemistry / Biochemistry",
-  "Хобби и рукоделие": "Hobbies & Crafts",
-  "Ходячие мертвецы + Бойтесь ходячих мертвецов": "The Walking Dead + Fear the Walking Dead",
-  "Ходячие мертвецы + Бойтесь ходячих мертвецов (HD Video)": "The Walking Dead + Fear the Walking Dead (HD Video)",
-  "Хоккей": "Hockey",
-  "Хоккей (книги и журналы)": "Hockey (books & magazines)",
-  "Хоккей с мячом / Бенди": "Bandy",
-  "Хоровая музыка (lossless)": "Choral Music (lossless)",
-  "Хорроры": "Horror",
-  "Христианство": "Christianity",
-  "Худ. лит-ра для дошкольников и младших классов": "Fiction for Preschool & Elementary Grades",
-  "Худ. лит-ра для средних и старших классов": "Fiction for Middle & High School",
-  "Художественная литература": "Fiction",
-  "Художественная литература (ин.языки)": "Fiction (foreign languages)",
-  "Художественная литература на английском языке": "Fiction in English",
-  "Художественная литература на восточных языках": "Fiction in Eastern Languages",
-  "Художественная литература на других европейских языках": "Fiction in Other European Languages",
-  "Художественная литература на французском языке": "Fiction in French",
-  "Художественные фильмы, сериалы, спектакли, мультфильмы (9 мая)": "Feature Films, TV Series, Plays, Cartoons (May 9)",
-  "Чемпионат Европы 2020 [2021] (финальный турнир)": "European Championship 2020 [2021] (final tournament)",
-  "Чемпионат Европы 2024 (финальный турнир)": "European Championship 2024 (final tournament)",
-  "Чемпионат Мира 2018 (игры)": "World Cup 2018 (matches)",
-  "Чемпионат Мира 2018 (обзорные передачи, документалистика)": "World Cup 2018 (review shows, documentaries)",
-  "Чемпионат Мира 2022": "World Cup 2022",
-  "Чемпионат Мира 2026 (отбор)": "World Cup 2026 (qualifiers)",
-  "Чемпионат Мира 2026 (финальный турнир)": "World Cup 2026 (final tournament)",
-  "Чемпионаты Европы": "European Championships",
-  "Чемпионаты Мира": "World Championships",
-  "Шаблоны для сайтов и CMS": "Website & CMS Templates",
-  "Шансон, Авторская и Военная песня": "Chanson, Author's & Military Songs",
-  "Шансон, Авторская песня, Сборные концерты, МДЖ (Неофициальные DVD ..": "Chanson, Author's Songs, Mixed Concerts, MDJ (Unofficial DVD Video)",
-  "Шансон, авторские, военные песни и марши (оцифровки)": "Chanson, Author's & Military Songs, Marches (digitizations)",
-  "Шахматы": "Chess",
-  "Шахматы. Шашки": "Chess. Checkers",
-  "Шитье, пэчворк": "Sewing, Patchwork",
-  "Школьные учебники, ЕГЭ, ОГЭ": "School Textbooks, Exam Prep",
-  "Шрифты": "Fonts",
-  "Эзотерика, гадания, магия, фен-шуй": "Esotericism, Divination, Magic, Feng Shui",
-  "Эзотерика, саморазвитие": "Esotericism, Self-Development",
-  "Экономика": "Economics",
-  "Экстрим": "Extreme Sports",
-  "Экстрим (книги)": "Extreme Sports (books)",
-  "Экшены от первого лица": "First-Person Shooters",
-  "Экшены от третьего лица": "Third-Person Action",
-  "Электроника / Радио": "Electronics / Radio",
-  "Электронная музыка (DVD Видео)": "Electronic Music (DVD Video)",
-  "Электронная музыка (HD Видео)": "Electronic Music (HD Video)",
-  "Электронная музыка (Hi-Res)": "Electronic Music (Hi-Res)",
-  "Электронная музыка (Видео)": "Electronic Music (Video)",
-  "Электронная музыка (Неофициальные DVD Видео)": "Electronic Music (Unofficial DVD Video)",
-  "Электронная музыка (оцифровки)": "Electronic Music (digitizations)",
-  "Энергетика / электротехника": "Power Engineering / Electrical Engineering",
-  "Эпоха СССР": "Soviet Era",
-  "Этническая музыка Австралии, Тихого и Индийского океанов (lossy и ..": "Ethnic Music of Australia, Pacific & Indian Oceans (lossy & lossless)",
-  "Этническая музыка Африки и Ближнего Востока (lossless)": "Ethnic Music of Africa & the Middle East (lossless)",
-  "Этническая музыка Африки и Ближнего Востока (lossy)": "Ethnic Music of Africa & the Middle East (lossy)",
-  "Этническая музыка Индии (lossless)": "Ethnic Music of India (lossless)",
-  "Этническая музыка Индии (lossy)": "Ethnic Music of India (lossy)",
-  "Этническая музыка Северной и Южной Америки (lossless)": "Ethnic Music of North & South America (lossless)",
-  "Этническая музыка Северной и Южной Америки (lossy)": "Ethnic Music of North & South America (lossy)",
-  "Этническая музыка Сибири, Средней и Восточной Азии (lossless)": "Ethnic Music of Siberia, Central & East Asia (lossless)",
-  "Этническая музыка Сибири, Средней и Восточной Азии (lossy)": "Ethnic Music of Siberia, Central & East Asia (lossy)",
-  "Этнография, антропология": "Ethnography, Anthropology",
-  "Юмористические аудиопередачи": "Comedy Audio Shows",
-  "Юридические науки. Право. Криминалистика": "Legal Studies. Law. Forensics",
-  "Я знаю твои секреты": "I Know Your Secrets",
-  "Японские сериалы": "Japanese TV Series",
-  "Японский язык": "Japanese",
-  "⚽ Футбол": "⚽ Football",
-  "🏀 Баскетбол": "🏀 Basketball",
-  "🏒 Хоккей": "🏒 Hockey"
-};
+    "Поиск по раздачам": "Search torrents",
+    "Перейти к разделу": "Go to category",
+    "Все имеющиеся": "All available",
+    "фильтр по названию раздела": "Filter by category name",
+    "Упорядочить по": "Sort by",
+    "Зарегистрирован": "Date added",
+    "Название темы": "Topic title",
+    "Количество скачиваний": "Downloads",
+    "Количество сидов": "Seeds",
+    "Количество личей": "Leechers",
+    "Размер": "Size",
+    "по возрастанию": "Ascending",
+    "по убыванию": "Descending",
+    "Торренты за": "Torrents from",
+    "за все время": "All time",
+    "за сегодня": "Today",
+    "последние 3 дня": "Last 3 days",
+    "посл. неделю": "Last week",
+    "посл. 2 недели": "Last 2 weeks",
+    "последний месяц": "Last month",
+    "Автор раздачи": "Release author",
+    "Показывать только": "Show only",
+    "Только открытые раздачи": "Only open torrents",
+    "Новые с посл. посещения": "New since last visit",
+    "Новые с последнего посещения": "New since last visit",
+    "Скрыть содержимое {...}": "Hide spoiler content {...}",
+    "Название содержит": "Title contains",
+    "В подразделах": "In subforums",
+    "По форуму": "By forum",
+    "В Google": "In Google",
+    "в google": "In Google",
+    "в duck": "In Duck",
+    "Ссылки": "Links",
+    "Простой поиск": "Simple search",
+    "Ссылка на выбранные разделы": "Link to selected sections",
+    "Помощь по поиску": "Search help",
+    "Как пользоваться Поиском": "How to use search",
+    "раздачи": "Torrents",
+    "раздач": "torrents",
+    "все темы": "All topics",
+    "по info_hash": "By info_hash",
+    "Поиск на rutracker.org": "Search on RuTracker.org",
+    "Поиск только по трекеру": "Search tracker only",
 
-  // =========================================================================
-  // EXTRA_DICT — forum-page strings: subforum names, subforum descriptions,
-  // table headers and misc UI found on viewforum.php. Edit the English
-  // value to fix an entry.
-  // =========================================================================
-  const EXTRA_DICT = {
-  "-= Правила, инструкции, FAQ'и =-": "-= Rules, instructions, FAQs =-",
-  "»» Выберите форум для перехода": "»» Select forum to jump to",
-  "(заявки на переводы, изготовление рипов, на запись с телевидения, реавторинг, русификацию....)": "(requests for translations, making rips, recording from TV, reauthoring, localization....)",
-  "(латиноамериканцы и индейцы)": "(Latin Americans and Native Americans)",
-  "(Не путайте исторические карты со старинными!)": "(Do not confuse historical maps with vintage ones!)",
-  "(под Android, Symbian и т.п.)": "(for Android, Symbian, etc.)",
-  "(Folk и Neo-Folk, Celtic, Medieval)": "(Folk and Neo-Folk, Celtic, Medieval)",
-  "(Folk и Neo-folk)": "(Folk and Neo-folk)",
-  "[Аудио] Сборники/разное Фантастика, фэнтези, мистика, ужасы, фанфики": "[Audio] Collections/miscellaneous Fiction, fantasy, mysticism, horror, fan fiction",
-  "[Док] Битва экстрасенсов / Теория невероятности / Искатели / Галилео": "[Doc] Psychic Battle / Incredibility Theory / Seekers / Galileo",
-  "[Док] Информационно-аналитические и общественно-политические передачи": "[Doc] Information-analytical and socio-political programs",
-  "⚑ Игры для M1": "⚑ Games for M1",
-  "⚑ флудилка": "⚑ chat/flood",
-  "1917-1991гг.\nТакже см.": "1917-1991\nAlso see",
-  "9 Мая - День Победы!": "May 9 - Victory Day!",
-  "А где я могу найти кого-нибудь нормального? Нигде, ответил Кот, нормальных не бывает. Ведь все такие разные и непохожие. И это, по-моему, нормально.": "And where can I find someone normal? Nowhere, said the Cat, there are no normal ones. After all, everyone is so different and unlike each other. And that, in my opinion, is normal.",
-  "а также": "and also",
-  "Авторские работы и работы неизвестных производителей": "Original works and works by unknown manufacturers",
-  "Авторский перевод": "Author translation",
-  "Авторы": "Authors",
-  "Административное и Уголовное право": "Administrative and Criminal Law",
-  "Азербайджан, Армения, Беларусь, Грузия, Казахстан, Кыргызстан, Латвия, Литва, Молдова, Таджикистан, Туркменистан, Украина, Узбекистан, Эстония": "Azerbaijan, Armenia, Belarus, Georgia, Kazakhstan, Kyrgyzstan, Latvia, Lithuania, Moldova, Tajikistan, Turkmenistan, Ukraine, Uzbekistan, Estonia",
-  "Акции и распродажи": "Sales & deals",
-  "Альпинизм, парашютный спорт, дайвинг и т.п.": "Mountaineering, skydiving, diving, etc.",
-  "Альтернативные и нетрадиционные исторические теории и гипотезы": "Alternative and unconventional historical theories and hypotheses",
-  "аниме": "anime",
-  "Анонсы (U)HD Video": "Announcements (U)HD Video",
-  "Аркада (англ. arcade game, arcade genre) — жанр компьютерных игр, характеризующийся коротким по времени, но интенсивным игровым процессом.": "Arcade (arcade game, arcade genre) — a computer game genre characterized by short but intense gameplay.",
-  "Архив (3D)": "Archive (3D)",
-  "Архив (Авто и мото)": "Archive (Auto & Moto)",
-  "Архив (Авторское кино)": "Archive (Author's cinema)",
-  "Архив (Азиатские сериалы)": "Archive (Asian TV series)",
-  "Архив (Аниме)": "Archive (Anime)",
-  "Архив (Аудио)": "Archive (Audio)",
-  "Архив (Аудиокниги)": "Archive (Audiobooks)",
-  "Архив (Баскетбол)": "Archive (Basketball)",
-  "Архив (Боевые искусства)": "Archive (Martial arts)",
-  "Архив (Веб-разработка и программирование)": "Archive (Web development and programming)",
-  "Архив (Видео для консолей)": "Archive (Console video)",
-  "Архив (Видео HD)": "Archive (Video HD)",
-  "Архив (Видео)": "Archive (Video)",
-  "Архив (Видеоуроки)": "Archive (Video tutorials)",
-  "Архив (Вопросы по форуму и трекеру)": "Archive (Forum & Tracker Questions)",
-  "Архив (Вопросы по BitTorrent сети и ее клиентам)": "Archive (Questions about the BitTorrent network and its clients)",
-  "Архив (Документальные фильмы)": "Archive (Documentaries)",
-  "Архив (Железо: комплектующие и периферия)": "Archive (Hardware: components and peripherals)",
-  "Архив (Зарубежная поп-музыка)": "Archive (Foreign pop music)",
-  "Архив (Зарубежное кино)": "Archive (Foreign movies)",
-  "Архив (Зарубежные сериалы)": "Archive (Foreign TV series)",
-  "Архив (Зарубежный блюз)": "Archive (Foreign blues)",
-  "Архив (Зарубежный джаз)": "Archive (Foreign jazz)",
-  "Архив (Зарубежный Metal)": "Archive (Foreign metal)",
-  "Архив (Зарубежный Rock)": "Archive (Foreign rock)",
-  "Архив (Игры для консолей)": "Archive (Console games)",
-  "Архив (Игры)": "Archive (Games)",
-  "Архив (Иностранные языки)": "Archive (Foreign languages)",
-  "Архив (Кино, Видео и TV - помощь по разделу)": "Archive (Movies, Video & TV - section help)",
-  "Архив (Классическая музыка)": "Archive (Classical music)",
-  "Архив (Книги и журналы)": "Archive (Books & Magazines)",
-  "Архив (Компьютерные видеоуроки)": "Archive (Computer video tutorials)",
-  "Архив (Конкурсы спортивных прогнозов)": "Archive (Sports prediction contests)",
-  "Архив (Краудфандинг)": "Archive (Crowdfunding)",
-  "Архив (Лейбл- и Сцен-паки. Неофициальные сборники и ремастеринги)": "Archive (Label and Scene packs. Unofficial compilations and remasters)",
-  "Архив (Материалы для мультимедиа и дизайна)": "Archive (Multimedia and design materials)",
-  "Архив (Место встречи изменить...)": "Archive (Changing the Meeting Place...)",
-  "Архив (Мобильные устройства)": "Archive (Mobile devices)",
-  "Архив (Музыкальное DVD Видео)": "Archive (Music DVD Video)",
-  "Архив (Музыкальное HD Видео)": "Archive (Music HD Video)",
-  "Архив (Музыкальное SD видео)": "Archive (Music SD video)",
-  "Архив (Мультсериалы)": "Archive (Animated series)",
-  "Архив (Мультфильмы)": "Archive (Cartoons)",
-  "Архив (Наше кино)": "Archive (Russian movies)",
-  "Архив (Новости трекера)": "Archive (Tracker news)",
-  "Архив (Ноты и Музыкальная литература)": "Archive (Sheet Music & Music Literature)",
-  "Архив (Обсуждение провайдеров)": "Archive (ISP discussion)",
-  "Архив (Обход блокировок)": "Archive (Blocking circumvention)",
-  "Архив (Операционные системы от Microsoft)": "Archive (Microsoft operating systems)",
-  "Архив (Отечественная поп-музыка)": "Archive (Domestic pop music)",
-  "Архив (Отечественный джаз и блюз)": "Archive (Domestic jazz and blues)",
-  "Архив (Отечественный Рок)": "Archive (Domestic rock)",
-  "Архив (Приколы и юмор)": "Archive (Fun & Humor)",
-  "Архив (Программы и Дизайн)": "Archive (Software & Design)",
-  "Архив (Разное)": "Archive (Miscellaneous)",
-  "Архив (Рестлинг)": "Archive (Wrestling)",
-  "Архив (Русские сериалы)": "Archive (Russian TV series)",
-  "Архив (Рэп, Хип-Хоп, R'n'B)": "Archive (Rap, Hip-Hop, R'n'B)",
-  "Архив (Саундтреки, караоке и мюзиклы)": "Archive (Soundtracks, karaoke and musicals)",
-  "Архив (Сериалы Латинской Америки, Турции и Индии)": "Archive (Latin American, Turkish and Indian TV series)",
-  "Архив (Спорт)": "Archive (Sports)",
-  "Архив (Театр)": "Archive (Theatre)",
-  "Архив (Фольклор, Народная и Этническая музыка)": "Archive (Folklore, Folk and Ethnic music)",
-  "Архив (Футбол)": "Archive (Football)",
-  "Архив (Футбол) резервный": "Archive (Football) backup",
-  "Архив (Хоккей)": "Archive (Hockey)",
-  "Архив (Шансон, Авторская и Военная песня)": "Archive (Chanson, Author's and Military Songs)",
-  "Архив (Alternative, Punk, Independent)": "Archive (Alternative, Punk, Independent)",
-  "Архив (Apple Macintosh)": "Archive (Apple Macintosh)",
-  "Архив (Chillout, Lounge, Downtempo, Trip-Hop)": "Archive (Chillout, Lounge, Downtempo, Trip-Hop)",
-  "Архив (Drum & Bass, Jungle, Electro, Breakbeat, IDM)": "Archive (Drum & Bass, Jungle, Electro, Breakbeat, IDM)",
-  "Архив (DVD, HD Video)": "Archive (DVD, HD Video)",
-  "Архив (Eurodance, Disco, Hi-NRG)": "Archive (Eurodance, Disco, Hi-NRG)",
-  "Архив (House, Techno, Hardcore, Hardstyle, Jumpstyle)": "Archive (House, Techno, Hardcore, Hardstyle, Jumpstyle)",
-  "Архив (Industrial, Noise, EBM, Dark Electro, Aggrotech, Synthpop, New Wave)": "Archive (Industrial, Noise, EBM, Dark Electro, Aggrotech, Synthpop, New Wave)",
-  "Архив (iOS)": "Archive (iOS)",
-  "Архив (Linux)": "Archive (Linux)",
-  "Архив (New Age, Relax, Meditative & Flamenco)": "Archive (New Age, Relax, Meditative & Flamenco)",
-  "Архив (Reggae, Ska, Dub)": "Archive (Reggae, Ska, Dub)",
-  "Архив (Rutracker Awards)": "Archive (Rutracker Awards)",
-  "Архив (Traditional Electronic, Ambient, Experimental)": "Archive (Traditional Electronic, Ambient, Experimental)",
-  "Архив (Trance, Goa Trance, Psy-Trance, PsyChill, Ambient, Dub)": "Archive (Trance, Goa Trance, Psy-Trance, PsyChill, Ambient, Dub)",
-  "Архив 2 (Спорт)": "Archive 2 (Sports)",
-  "Архив Зарубежные сериалы (HD Video)": "Archive Foreign TV series (HD Video)",
-  "Архив Зарубежные сериалы (UHD Video)": "Archive Foreign TV series (UHD Video)",
-  "Архивы, микрофильмы, карты": "Archives, microfilms, maps",
-  "астрология, магия, гадания, психотренинги и практики": "astrology, magic, fortune telling, psychological trainings and practices",
-  "Аудио и Видео": "Audio and Video",
-  "Аудио, Видео, DVD Video, HD Video": "Audio, Video, DVD Video, HD Video",
-  "Африка, Арабские страны, Иран, Турция": "Africa, Arab countries, Iran, Turkey",
-  "Баскетбол, волейбол, гандбол, водное поло, регби, теннис, бильярд": "Basketball, volleyball, handball, water polo, rugby, tennis, billiards",
-  "Беспроводной интернет в РФ": "Wireless internet in Russia",
-  "Биатлон на Зимних Олимпийские играх 2022": "Biathlon at the 2022 Winter Olympics",
-  "Биатлон на Зимних Олимпийские играх 2026": "Biathlon at the 2026 Winter Olympics",
-  "Биатлон.Лыжные гонки.Прыжки с трамп.Двоеборье.Горные лыжи.Сноубординг.Фристайл": "Biathlon. Cross-country skiing. Ski jumping. Nordic combined. Alpine skiing. Snowboarding. Freestyle",
-  "Билайн": "Beeline",
-  "Биографии звезд эстрады, шоу-бизнеса и т.п.": "Biographies of pop stars, show business figures, etc.",
-  "Биографии, жизнеописания, мемуары, воспоминания известных исторических личностей": "Biographies, life stories, memoirs, recollections of famous historical figures",
-  "Биографии, творчество, ссылки на раздачи": "Biographies, works, links to releases",
-  "Брейкинг. Гольф. Конный спорт. Парусный спорт. Прыжки на батуте. Сёрфинг. Скейтбординг. Спортивное скалолазание. Триатлон. Тяжёлая атлетика.": "Breaking. Golf. Equestrian. Sailing. Trampoline. Surfing. Skateboarding. Sport climbing. Triathlon. Weightlifting.",
-  "Бухгалтерские, юридические программы, бизнес планирование": "Accounting, legal programs, business planning",
-  "в т.ч.": "incl.",
-  "В т.ч. астрофизика, космогония": "Incl. astrophysics, cosmogony",
-  "В том числе академическое исполнение поп/рок музыки. Lossy и lossless форматы вместе": "Including academic performance of pop/rock music. Lossy and lossless formats together",
-  "в том числе кинематограф, музыка, искусство": "including cinema, music, art",
-  "В этом подразделе находятся все завершенные сериалы, объединенные каждый в отдельную раздачу": "This subforum contains all completed TV series, each combined into a separate release",
-  "В этом разделе раздаются игры для PC (персональных компьютеров), поддерживающие операционные системы семейства Macintosh производства корпорации Apple Inc.": "This section contains PC (personal computer) games for the Macintosh family of operating systems made by Apple Inc.",
-  "В этом разделе раздаются игры для PC (персональных компьютеров), поддерживающие операционные системы семейства Microsoft Windows, и дополнительные материалы к ним.": "This section contains PC (personal computer) games for the Microsoft Windows family of operating systems, and additional materials for them.",
-  "В этом форуме нет сообщений": "No posts in this forum",
-  "Важное": "Important",
-  "Вверх": "Up",
-  "Взаимоотношение полов: сексуальные отношения, пикап, стервология и т.д.": "Relations between the sexes: sexual relationships, pickup, etc.",
-  "Визуальный роман (яп. ビジュアルノベル бидзюару нобэру, от англ. visual novel) — жанр комп. игр, подвид текстового квеста.": "Visual novel (Jap. ビジュアルノベル bijuaru noberu, from Eng. visual novel) — a computer game genre, a subtype of text quest.",
-  "Виртуозы гитары": "Guitar virtuosos",
-  "Включая инструкции по эксплуатации и т.д.": "Including operating instructions, etc.",
-  "Включая осветительную технику": "Including lighting equipment",
-  "Включая профилактику и диагностику": "Including maintenance and diagnostics",
-  "Включая ракетостроение": "Including rocket science",
-  "Включая футзал, мини-футбол, пляжный футбол": "Including futsal, mini-football, beach soccer",
-  "Включая Blues-Rock, Roots, Pre-War Blues, Early R&B, Gospel": "Including Blues-Rock, Roots, Pre-War Blues, Early R&B, Gospel",
-  "Включая Early Jazz, Swing, Gypsy, Mainstream, World Fusion, Ethnic Jazz, Free Improvisation, Modern Creative, Third Stream": "Including Early Jazz, Swing, Gypsy, Mainstream, World Fusion, Ethnic Jazz, Free Improvisation, Modern Creative, Third Stream",
-  "Включая Folk и Country, Rap и Hip-Hop, Reggae и Ska, Шансон и Авторскую, а также Sampler-сборники": "Including Folk and Country, Rap and Hip-Hop, Reggae and Ska, Chanson and Author's song, as well as Sampler compilations",
-  "Включая Free-Funk, Free Improvisation": "Including Free-Funk, Free Improvisation",
-  "Включая Grunge, Nu-metal, Hardcore, Emocore, Metalcore, Screamo, Deathcore, Mathcore, Post-punk, Post-Rock, Gothic Rock & Dark Folk, Avant-garde & Experimental Rock, Indie Rock, Indie Pop, Dream Pop, Brit-Pop, Shoegaze, Garage Rock, Noise Rock": "Including Grunge, Nu-metal, Hardcore, Emocore, Metalcore, Screamo, Deathcore, Mathcore, Post-punk, Post-Rock, Gothic Rock & Dark Folk, Avant-garde & Experimental Rock, Indie Rock, Indie Pop, Dream Pop, Brit-Pop, Shoegaze, Garage Rock, Noise Rock",
-  "Включая Soft-Jazz, Smooth": "Including Soft-Jazz, Smooth",
-  "ВМВ и все, что связано с ним": "WWII and everything related to it",
-  "Вместе с подыздательствами Icon и Epic на английском": "Together with the Icon and Epic imprints in English",
-  "Вместе с подыздательствами Vertigo и Wildstorm на английском": "Together with the Vertigo and Wildstorm imprints in English",
-  "Вниз": "Down",
-  "Военная авиация, самоходная техника, ЗРК и артиллерия, ВМФ": "Military aviation, self-propelled vehicles, SAM systems and artillery, navy",
-  "Вокальные циклы, песни, мессы, кантаты, оратории, полные и неполные версии опер": "Vocal cycles, songs, masses, cantatas, oratorios, full and partial versions of operas",
-  "Вокальные циклы, песни, сборники фрагментов опер": "Vocal cycles, songs, collections of opera excerpts",
-  "ВолгаТелеком, Дальсвязь, Сибирьтелеком, Уралсвязьинформ, ЦентрТелеком, ЮТК, СЗТ": "VolgaTelecom, Dalsvyaz, Sibirtelecom, Uralsvyazinform, CentreTelecom, UTK, SZT",
-  "Вопросы и ответы по музыкальным разделам": "Questions and answers about the music sections",
-  "Вопросы и предложения": "Questions and suggestions",
-  "Вопросы по BitTorrent сети и ее клиентам": "Questions about the BitTorrent network and its clients",
-  "Вопросы-ответы MAC OS (для Macintosh)": "MAC OS Q&A (for Macintosh)",
-  "Вопросы-ответы Mac OS (для PC- Хакинтош)": "Mac OS Q&A (for PC-Hackintosh)",
-  "Вопросы, ответы на которые уже есть в инструкциях или в FAQ. Жалобы, ответы на которые уже даны. Предложения, на которые уже дано добро или получен отказ.": "Questions that are already answered in the instructions or FAQ. Complaints that have already been answered. Suggestions that have already been approved or rejected.",
-  "Время размещения": "Posted time",
-  "Все жанры. WEB-релизы (Tidal, Apple Music и т. п.) и рипы с дисков официальных изданий": "All genres. WEB releases (Tidal, Apple Music, etc.) and rips from official release discs",
-  "Всё о преступлениях и расследованиях...": "All about crimes and investigations...",
-  "Всё, что можно улучшить своими руками": "Everything you can improve with your own hands",
-  "Всё, что не вмещается в остальные категории": "Everything that does not fit into other categories",
-  "Все, что не вошло в другие подразделы": "Everything that does not fit into other subforums",
-  "Выбор и обсуждение периферии": "Choice and discussion of peripherals",
-  "Вязание спицами и крючком, машинное вязание": "Hand and machine knitting, crochet",
-  "Газеты и журналы для тех, кто любит готовить": "Newspapers and magazines for those who love to cook",
-  "Геймрипы и сборники музыки к играм": "Game rips and game music collections",
-  "Гимнастика. Прыжки на батуте. Фехтование. Стрельба. Современное пятиборье": "Gymnastics. Trampoline. Fencing. Shooting. Modern pentathlon",
-  "Горные лыжи. Сноубординг. Фристайл. Прыжки на лыжах с трамплина.Лыжное двоеборье": "Alpine skiing. Snowboarding. Freestyle. Ski jumping. Nordic combined",
-  "ГОСТ, СНиП, РД, ОСТ, ПБ, НПБ, ИСО, типовые проекты и серии, охрана труда, зарубежные стандарты": "GOST, SNiP, RD, OST, PB, NPB, ISO, standard designs and series, occupational safety, foreign standards",
-  "Гражданское и Трудовое право": "Civil and Labor Law",
-  "Декупаж, батик, полимерная глина и др.": "Decoupage, batik, polymer clay, etc.",
-  "Детско-родительские и семейные отношения, психология общения и лидерства, психологии жизненного успеха, карьеры, бизнеса, здоровья и т.д.": "Parent-child and family relationships, psychology of communication and leadership, psychology of life success, career, business, health, etc.",
-  "Диагностические программы": "Diagnostic programs",
-  "Для нарезок и *частично* не имеющих переводов латиноамериканских сериалов": "For cuts and *partially* untranslated Latin American TV series",
-  "Для общения пользователей (Metal)": "User discussion (Metal)",
-  "Для раздач видео высокого разрешения: *х720 / 1280х* и более": "For high-resolution video releases: *x720 / 1280x* and higher",
-  "Для раздач видео стандартного разрешения: *х576 и ниже": "For standard-resolution video releases: *x576 and lower",
-  "Для раздач с озвучкой имеющей нарекания или неизвестной в рамках rutracker.org": "For releases with voice-over that has complaints or is unknown within rutracker.org",
-  "Для раздач DVD-дисков": "For DVD disc releases",
-  "Для раздач, совместимых с бытовыми медиаплеерами HD-HWP и HWP": "For releases compatible with household media players HD-HWP and HWP",
-  "Для студентов": "For students",
-  "Для HD раздач аниме, находящихся в стадии показа": "For HD anime releases currently airing",
-  "Добыча, транспортировка и переработка нефти и газа, химические технологии, химическое и нефтегазовое машиностроение, целлюлозно-бумажное производство": "Extraction, transportation and processing of oil and gas, chemical technologies, chemical and oil-and-gas engineering, pulp and paper industry",
-  "Документальные фильмы и телепередачи о кино (в том числе биографии)": "Documentaries and TV programs about cinema (including biographies)",
-  "Документальные фильмы и телепередачи о музыке (в том числе биографии)": "Documentaries and TV programs about music (including biographies)",
-  "Документальные фильмы и телепередачи о театре и мастерах сцены и кино": "Documentaries and TV programs about theatre and masters of stage and film",
-  "Дом.ru (ЭР-Телеком)": "Dom.ru (ER-Telecom)",
-  "Дополнение к Правилам оформления от 20.01.2024": "Supplement to the Posting Rules of 20.01.2024",
-  "Дополнения для Train Simulator (Railworks), Microsoft Train Simulator": "Add-ons for Train Simulator (Railworks), Microsoft Train Simulator",
-  "Дополнения, модификации, патчи, русификаторы и другие игровые материалы": "Add-ons, mods, patches, localizations and other game materials",
-  "Другие способы": "Other methods",
-  "Духовные, Православные, Христианские песнопения и музыка": "Sacred, Orthodox, Christian chants and music",
-  "Железо: комплексные проблемы": "Hardware: complex problems",
-  "Железо: комплектующие и периферия": "Hardware: components and peripherals",
-  "Закадровый перевод": "Voice-over translation",
-  "Зарубежные актёры и фильмы с их участием": "Foreign actors and their films",
-  "Зарубежные режиссёры и их творчество": "Foreign directors and their work",
-  "Зарубежный и Отечественный Шансон, Авторская и Военная песня (Видео)": "Foreign and Domestic Chanson, Author's and Military Songs (Video)",
-  "Зарубежный и Отечественный Шансон, Авторская и Военная песня (DVD Видео)": "Foreign and Domestic Chanson, Author's and Military Songs (DVD Video)",
-  "Заставки для рабочего стола": "Desktop screensavers",
-  "Здесь пользователи могут пообщаться друг с другом на интересующие их темы, касающиеся тематики.": "Here users can chat with each other on topics of interest related to the subject.",
-  "Зимние Олимпийские игры 2022": "Winter Olympic Games 2022",
-  "Зимние Олимпийские игры 2026": "Winter Olympic Games 2026",
-  "Зоология, ботаника, дендрология, палеонтология и др.": "Zoology, botany, dendrology, paleontology, etc.",
-  "и": "and",
-  "Игры PlayStation One (PSX), сконвертированные для PSP": "PlayStation One (PSX) games converted for PSP",
-  "Игры, базы шахматных партий, программы для работы с шахматными книгами и прочее": "Games, chess game databases, programs for working with chess books and more",
-  "Игры, вышедшие или ставшие доступными недавно. Только релизные версии. •": "Games recently released or made available. Release versions only. •",
-  "из": "of",
-  "Извините, только": "Sorry, only",
-  "Издания для специалистов": "Publications for specialists",
-  "Инвестиции, Банки, Игры на бирже и рынке Forex": "Investments, Banks, Stock and Forex trading",
-  "Инженерно-чертежные программы": "Engineering drawing programs",
-  "Инструкции": "Instructions",
-  "Инструкции по оцифровкам, Hi-Res и многоканальному аудио": "Instructions for digitizations, Hi-Res and multichannel audio",
-  "Инструкции по работе с Видео, DVD Video, HD Video и обсуждение проблем": "Instructions for working with Video, DVD Video, HD Video and discussion of problems",
-  "Инструкции по работе с оцифровками с аналоговых носителей, Hi-Res и многоканальным форматам (в т.ч. DVD-A, SACD, DTS и т.д.) и обсуждение проблем": "Instructions for working with digitizations from analog media, Hi-Res and multichannel formats (incl. DVD-A, SACD, DTS, etc.) and discussion of problems",
-  "Инструкции, руководства, наставления, уставы, справочники, памятки": "Instructions, manuals, guidelines, regulations, reference books, memos",
-  "Инструкции, руководства, обзоры": "Instructions, guides, reviews",
-  "Интелека, Инфоцентр, Комстар, Мультинекс, ТВТ и другие": "Inteleka, Infocentre, Comstar, Multinex, TVT and others",
-  "Интернет-бизнес": "Internet business",
-  "Информационно-аналитические, общественно-политические публицистические передачи и ток-шоу": "Information-analytical, socio-political journalistic programs and talk shows",
-  "Информация": "Information",
-  "исключая Британию и Скандинавские страны": "excluding Britain and the Scandinavian countries",
-  "исключая Британию, Испанию, Италию и Скандинавские страны": "excluding Britain, Spain, Italy and the Scandinavian countries",
-  "исключая Турцию": "excluding Turkey",
-  "Исполнители": "Performers",
-  "Исторические хроники, летописи, периодическая печать и прочий материал для исследований": "Historical chronicles, annals, periodicals and other research material",
-  "Ищу (Зарубежные сериалы)": "Looking for (Foreign TV series)",
-  "Ищу (Мультсериалы)": "Looking for (Animated series)",
-  "Ищу (Мультфильмы)": "Looking for (Cartoons)",
-  "Ищу (Наше кино) + Тематические ссылки": "Looking for (Russian movies) + Themed links",
-  "Ищу (Русские сериалы)": "Looking for (Russian TV series)",
-  "Ищу / Предлагаю": "Looking for / Offering",
-  "Ищу / Предлагаю (Авторское кино)": "Looking for / Offering (Author's cinema)",
-  "Ищу / предлагаю (Приколы и юмор)": "Looking for / Offering (Fun & Humor)",
-  "Ищу / Предлагаю (Театр)": "Looking for / Offering (Theatre)",
-  "Ищу / Предлагаю (DVD, HD Video)": "Looking for / Offering (DVD, HD Video)",
-  "Ищу / Предлагаю / Анонсы ТВ": "Looking for / Offering / TV announcements",
-  "Ищу / Предлагаю звуковые дорожки и переводы": "Looking for / Offering audio tracks and translations",
-  "Ищу и предлагаю программу": "Looking for and offering software",
-  "Ищу/Предлагаю (Материалы для мультимедиа и дизайна)": "Looking for / Offering (Multimedia and design materials)",
-  "К странице...": "Go to page...",
-  "Карточные игры, досуг, развлечения и др.": "Card games, leisure, entertainment, etc.",
-  "Каталоги раздач классической и академической музыки": "Catalogs of classical and academic music releases",
-  "Квест (англ. quest), или приключенческая игра (англ. adventure game) — один из основных жанров компьютерных игр, представляющий собой интерактивную историю с главным героем, управляемым игроком.": "Quest, or adventure game — one of the main computer game genres, an interactive story with a main character controlled by the player.",
-  "Китайская и корейская анимация": "Chinese and Korean animation",
-  "Классика в современной обработке, Classical Crossover (lossy и lossless)": "Classical in modern arrangements, Classical Crossover (lossy and lossless)",
-  "Классическая вокальная и хоровая музыка, Classical Crossover (Hi-Res)": "Classical vocal and choral music, Classical Crossover (Hi-Res)",
-  "Классическая музыка (обсуждение)": "Classical music (discussion)",
-  "Классическая музыка, Опера, Балет, Мюзикл (Неофициальные DVD Видео)": "Classical music, Opera, Ballet, Musical (Unofficial DVD Video)",
-  "Классическая, теоретическая, прикладная и строительная механика; теории упругости, пластичности и колебаний": "Classical, theoretical, applied and structural mechanics; theories of elasticity, plasticity and oscillations",
-  "Клиенты для Mac OS": "Clients for Mac OS",
-  "Клипарты, 3D-модели, Текстуры, Шрифты, Футажи и Звуковые библиотеки": "Clip art, 3D models, textures, fonts, footage and sound libraries",
-  "Книги для тех, кто любит готовить": "Books for those who love to cook",
-  "Книги и журналы по вышивка крестом, гладью, лентами, бисером и др.": "Books and magazines on cross-stitch, satin stitch, ribbon embroidery, beadwork, etc.",
-  "Книги и журналы по изготовлению действующих или стендовых моделей из бумаги и др. материалов": "Books and magazines on making working or display models from paper and other materials",
-  "Книги и журналы по искусству фотографии, видеосъемке": "Books and magazines on the art of photography and videography",
-  "Книги и журналы по саду и огороду, цветоводству, пчеловодству и т.п.": "Books and magazines on gardening, flower growing, beekeeping, etc.",
-  "Книги и журналы по спортивной тематике, физкультуре, культуризму": "Books and magazines on sports, physical education, bodybuilding",
-  "Книги и журналы по типографике, полиграфии, рисунку и др.": "Books and magazines on typography, printing, drawing, etc.",
-  "Книги и журналы по шитью, моделированию и конструированию одежды и аксессуаров, лоскутной технике и др.": "Books and magazines on sewing, modeling and design of clothing and accessories, patchwork, etc.",
-  "Книги по военным доктринам, фортификации, боеприпасам, стрелковому и холодному оружию и др.": "Books on military doctrines, fortification, ammunition, firearms and edged weapons, etc.",
-  "Коллекции игр, объединенных одной вселенной, разработчиком или издателем, а так же издательские сборники игр объединяемых по жанру, тематике.": "Collections of games united by one universe, developer or publisher, as well as publisher compilations of games grouped by genre or theme.",
-  "Комплекты от Adobe, Corel и других разработчиков": "Suites from Adobe, Corel and other developers",
-  "Конверсии мультиканального контента SACD в копируемые мультиканальные форматы (DVD-Audio, Audio-DVD, DTS-CD), а также мультиканальные треки": "Conversions of multichannel SACD content to copyable multichannel formats (DVD-Audio, Audio-DVD, DTS-CD), as well as multichannel tracks",
-  "Конверсии оригинальных квадрофонических миксов с аналоговых и цифровых носителей": "Conversions of original quadraphonic mixes from analog and digital media",
-  "Конверсии официальных мультиканальных миксов Blu-Ray, ADVD и DVD-Audio": "Conversions of official multichannel Blu-Ray, ADVD and DVD-Audio mixes",
-  "конвертированный контент": "converted content",
-  "Конкурсы спортивных прогнозов": "Sports prediction contests",
-  "Континентальная Хоккейная Лига, чемпионаты СССР и России, МХЛ": "Kontinental Hockey League, USSR and Russian championships, MHL",
-  "Концерты (Concerto) для одного или нескольких солирующих инструментов с аккомпанементом оркестра": "Concertos for one or more solo instruments with orchestral accompaniment",
-  "концерты, клипы...": "concerts, clips...",
-  "кроме стран бывшего СССР": "except the countries of the former USSR",
-  "Курсовые, дипломные, экспериментальные, дебютные работы.": "Coursework, diploma, experimental and debut works.",
-  "Курсы, тренинги, пособия и пр. обучающие издания": "Courses, trainings, manuals and other educational publications",
-  "Латинский, древнегреческий, санскрит, идиш, эсперанто, африканские языки и др.": "Latin, Ancient Greek, Sanskrit, Yiddish, Esperanto, African languages, etc.",
-  "Легкая атлетика. Плавание. Прыжки в воду. Синхронное плавание. Гимнастика": "Athletics. Swimming. Diving. Synchronized swimming. Gymnastics",
-  "Лёгкая, инструментальная отечественная и зарубежная поп-музыка": "Light, instrumental domestic and foreign pop music",
-  "Лекции, радиопередачи и т. п.": "Lectures, radio programs, etc.",
-  "Личностный рост и самосовершенствование, скорочтение, развитие памяти, мышления, творческих способностей, тайм-менеджмент": "Personal growth and self-improvement, speed reading, memory development, thinking, creative abilities, time management",
-  "Маркетинг, реклама, PR, продажи услуг и товаров": "Marketing, advertising, PR, sales of services and goods",
-  "Мастерилки, поделки, вырезалки, раскраски, развлечения": "Crafts, handicrafts, cut-outs, coloring books, entertainment",
-  "Менеджмент и предпринимательство, организация бизнеса, управление компанией": "Management and entrepreneurship, business organization, company management",
-  "Мессы, кантаты, оратории": "Masses, cantatas, oratorios",
-  "могут видеть этот форум": "can view this forum",
-  "модераторы": "moderators",
-  "Модификации": "Modifications",
-  "Мониторы, принтеры, сканеры, клавиатуры, мыши, веб-камеры и т.д.": "Monitors, printers, scanners, keyboards, mice, webcams, etc.",
-  "МТС (СТРИМ)": "MTS (STREAM)",
-  "Музыка для инструментов соло (без сопровождения)": "Music for solo instruments (unaccompanied)",
-  "Музыка для различных составов ансамблей (трио, квартеты и т.д.)": "Music for various ensemble types (trios, quartets, etc.)",
-  "Музыка для различных составов ансамблей (трио, квартеты и т.д.) и инструментов соло": "Music for various ensemble types (trios, quartets, etc.) and solo instruments",
-  "Музыка для симфонических, струнных, духовых и др. оркестров": "Music for symphony, string, wind and other orchestras",
-  "Музыка для симфонических, струнных, духовых и др. оркестров, произведения для солирующих инструментов с аккомпанементом оркестра": "Music for symphony, string, wind and other orchestras, works for solo instruments with orchestral accompaniment",
-  "Музыка других жанров, Советская эстрада, ретро, романсы (DVD Видео)": "Other genres of music, Soviet pop, retro, romances (DVD Video)",
-  "Музыка стран Кавказа и Закавказья": "Music of the Caucasus and Transcaucasia",
-  "Музыкальные композиции для использования в производстве видео, компьютерных игр, рекламы, аудиокниг и т.д.": "Music compositions for use in video production, computer games, advertising, audiobooks, etc.",
-  "Мультиканальные миксы, выполненные методами выделения и пересведения из источника с меньшим количеством каналов (Upmix).": "Multichannel mixes made by extraction and remixing from a source with fewer channels (Upmix).",
-  "Мультимедиапрограммы, не вошедшие ни в один раздел": "Multimedia programs not included in any section",
-  "Мультимедийные энциклопедические и справочные издания": "Multimedia encyclopedic and reference publications",
-  "На английском языке": "In English",
-  "на русском и иностранных языках": "in Russian and foreign languages",
-  "Настройка антивирусов и файерволов": "Antivirus and firewall setup",
-  "Настройки, обсуждение, решения проблем и вопросы.": "Settings, discussion, troubleshooting and questions.",
-  "научно-популярные, космос и т.п.": "popular science, space, etc.",
-  "Национальные чемпионаты, Еврокубки, товарищеские матчи": "National championships, European cups, friendly matches",
-  "Не для России": "Not for Russia",
-  "Не работает, перегревается, глючит, тормозит и т.п.": "Not working, overheating, glitching, lagging, etc.",
-  "Недвижимость и страхование": "Real estate and insurance",
-  "Нет сообщений": "No posts",
-  "НЛО, сверхъестественное, необъяснимое, аномальные зоны...": "UFOs, the supernatural, the inexplicable, anomalous zones...",
-  "Новости бизнеса": "Business news",
-  "Новые (нетрадиционные) религии, духовные практики, оккультизм, неоязычество, атеизм, эзотерика, магия, астрология, уфология...": "New (non-traditional) religions, spiritual practices, occultism, neopaganism, atheism, esotericism, magic, astrology, ufology...",
-  "Нормальная и патологическая анатомия и физиология; гистология; эмбриология и т.д.": "Normal and pathological anatomy and physiology; histology; embryology, etc.",
-  "Ноутбуки, КПК, телефоны, Flash-плееры, фотоаппараты, флешки и т.п.": "Laptops, PDAs, phones, Flash players, cameras, flash drives, etc.",
-  "Нужна помощь пиратов": "Pirate help needed",
-  "Нумизматика, филателия, бонистика, фалеристика и пр.": "Numismatics, philately, notaphily, phaleristics, etc.",
-  "О людях и событиях этого периода (исторические, историко-публицистические, и информационные передачи)": "About people and events of this period (historical, historical-journalistic and informational programs)",
-  "О подразделах \"Музыка (lossy)\" и \"Музыка (lossless)\"": "About the subforums \"Music (lossy)\" and \"Music (lossless)\"",
-  "О ситуации с файлообменом в России": "About the file-sharing situation in Russia",
-  "Обработка видео + аудио": "Video + audio processing",
-  "Образы загрузочных дисков для реанимации и обслуживания системы": "Bootable disc images for system recovery and maintenance",
-  "Обсуждаем кинематограф и мир вокруг него.": "Let's discuss cinema and the world around it.",
-  "Обсуждение (Русские сериалы)": "Discussion (Russian TV series)",
-  "Обсуждение закрытых трекеров, инвайты и пр...": "Discussion of private trackers, invites, etc...",
-  "Обсуждение мест встреч пользователей нашего трекера.": "Discussion of user meeting places of our tracker.",
-  "Обсуждение новостей трекера": "Tracker news discussion",
-  "Обсуждение ПО, технологий и обмен опытом": "Software and technology discussion and experience sharing",
-  "Обсуждение провайдеров": "ISP discussion",
-  "Обсуждение сериалов": "TV series discussion",
-  "Обсуждения, фильмографии, ссылки на раздачи": "Discussions, filmographies, links to releases",
-  "Обход блокировок на мобильных устройствах": "Blocking circumvention on mobile devices",
-  "Общая, возрастная и прикладная психология (психология спорта, труда, управления, военная, юридическая и педагогическая психология), а так же учебные пособия, хрестоматии, словари и справочники": "General, developmental and applied psychology (sports, labor, management, military, legal and pedagogical psychology), as well as textbooks, readers, dictionaries and reference books",
-  "Общение": "Discussion",
-  "Общение (Веб-разработка и Программирование)": "Discussion (Web development and programming)",
-  "Общение (ГИС, системы навигации и карты)": "Discussion (GIS, navigation systems and maps)",
-  "Общение (Обсуждения, вопросы/ответы)": "Discussion (Discussions, questions/answers)",
-  "Общение (Программы для работы с мультимедиа и 3D)": "Discussion (Multimedia and 3D software)",
-  "Общение (Рестлинг)": "Discussion (Wrestling)",
-  "Общение (Системные программы)": "Discussion (System software)",
-  "Общение (Системы для бизнеса, офиса, научной и проектной работы)": "Discussion (Business, office, scientific and project work systems)",
-  "Общение, обсуждения, поиск аудиокниг": "Discussion, chat, audiobook search",
-  "Общение. Обсуждение ожидаемых и вышедших игр для PC. Обсуждение технических вопросов по играм для Windows.": "Discussion. Discussion of upcoming and released PC games. Discussion of technical questions about Windows games.",
-  "Общественное движение": "Social movement",
-  "Общий": "General",
-  "Объявления": "Announcements",
-  "Олимпийские Игры, Чемпионаты Mира и Европы, Евротуры, Кубки Канады": "Olympic Games, World and European Championships, Euro Tours, Canada Cups",
-  "Опера, мессы, кантаты, оратории, вокальные циклы, песни, арии": "Opera, masses, cantatas, oratorios, vocal cycles, songs, arias",
-  "Оригами, киригами, квиллинг, скрапбукинг, открытки": "Origami, kirigami, quilling, scrapbooking, cards",
-  "оригинальный контент iTunes": "original iTunes content",
-  "отборочный этап и финальный турнир": "qualifying stage and final tournament",
-  "Отв.": "Replies",
-  "Ответов": "Replies",
-  "Открывшие и открывающие своё дело делятся опытом": "Those who started or are starting their own business share their experience",
-  "Открыть непрочитанные": "Open unread",
-  "Официально вышедшие на русском и любительские переводы": "Officially released in Russian and amateur translations",
-  "Официальные сборники от известных производителей": "Official collections from well-known manufacturers",
-  "Официальные сборники растровых клипартов от известных производителей": "Official raster clip art collections from well-known manufacturers",
-  "Оцифровки виниловых, шеллачных пластинок, аудио кассет и катушек.": "Digitizations of vinyl, shellac records, audio cassettes and reels.",
-  "Пазлы, головоломки, викторины, карточные игры и пр.": "Puzzles, brain teasers, quizzes, card games, etc.",
-  "Педагогика, методички, поурочные планы": "Pedagogy, teaching guides, lesson plans",
-  "Перейти": "Go",
-  "Период: до XV века нашей эры": "Period: before the 15th century AD",
-  "Период: XV век нашей эры - Настоящее время": "Period: 15th century AD - present day",
-  "пилатес, фитнес-йога, смешение стилей": "pilates, fitness yoga, mixed styles",
-  "Пиратская философия": "Pirate philosophy",
-  "Плетение на коклюшках, фриволите, макраме": "Bobbin lace, tatting, macramé",
-  "Плотничное дело,  изготовление мебели, выпиливание лобзиком, выжигание по дереву": "Carpentry, furniture making, fretwork, wood burning",
-  "ПО для создания, конфигурирования и администрирования cерверов Windows": "Software for creating, configuring and administering Windows servers",
-  "по подразд.": "by subforum",
-  "по разделу": "by forum",
-  "Поговорим об аниме": "Let's talk about anime",
-  "Поговорим об арт-хаусе": "Let's talk about art house",
-  "Подбор конфигурации, выбор и обсуждение комплектующих": "Configuration selection, choice and discussion of components",
-  "Подписка на фиды": "Subscribe to feeds",
-  "Подраздел для неофициальных сборников, не выходивших официальными изданиями": "Subforum for unofficial compilations that were not released officially",
-  "Подраздел для неофициальных сборников, не выходивших официальными изданиями, и собственных ремастерингов": "Subforum for unofficial compilations that were not released officially, and own remasters",
-  "Подраздел для раздач неофициальных DVD Video. Перед созданием раздачи ознакомьтесь внимательно с требованиями и рекомендациями": "Subforum for unofficial DVD Video releases. Before creating a release, read the requirements and recommendations carefully",
-  "Подраздел переводчиков": "Translators' subforum",
-  "Поиск и обсуждение (Ноты и Музыкальная литература)": "Search and discussion (Sheet Music & Music Literature)",
-  "Поиск и обсуждение игр для Windows": "Search and discussion of Windows games",
-  "Поиск и обсуждение фильмов": "Movie search and discussion",
-  "Поиск и опознание игр.": "Game search and identification.",
-  "Поиск музыки": "Music search",
-  "Поиск на rutracker.org": "Search on rutracker.org",
-  "ПОИСК по подразделам": "SEARCH in subforums",
-  "Поиск треков, альбомов, синглов, EP, сборников. Запросы на релизы": "Search for tracks, albums, singles, EPs, compilations. Release requests",
-  "Показывать": "Show",
-  "Покупка нового компьютера или апгрейд того, что уже имеется": "Buying a new computer or upgrading an existing one",
-  "Политические ток-шоу находятся в разделе Информационно-аналитические и общественно-политические передачи": "Political talk shows are in the Information-analytical and socio-political programs section",
-  "Полные и неполные версии опер": "Full and partial versions of operas",
-  "Помощь и общение": "Help and discussion",
-  "Помощь модераторам": "Moderator help",
-  "Поп-музыка Италии, итальянские фестивали, сольные исполнители": "Pop music of Italy, Italian festivals, solo artists",
-  "Поп-музыка Латинской Америки, Испании, Португалии, Мексики, Кубы": "Pop music of Latin America, Spain, Portugal, Mexico, Cuba",
-  "Популярная педагогика, логопедия, пальчиковые игры, детская психология": "Popular pedagogy, speech therapy, finger games, child psychology",
-  "Посл. сообщение": "Last post",
-  "Почтовые клиенты, менеджеры загрузок": "Email clients, download managers",
-  "Правила и Инструкции по работе с Видео, DVD Видео, HD Видео": "Rules and instructions for working with Video, DVD Video, HD Video",
-  "Предварительные анонсы о готовящихся релизах": "Preliminary announcements of upcoming releases",
-  "Предложения по улучшению категории \"Аудиокниги\"": "Suggestions for improving the \"Audiobooks\" category",
-  "Предложения по улучшению раздела \"Аниме\"": "Suggestions for improving the \"Anime\" section",
-  "Предложения по улучшению раздела \"Разное\", помощь по разделу": "Suggestions for improving the \"Miscellaneous\" section, section help",
-  "Предложения по улучшению форума и трекера": "Suggestions for improving the forum and tracker",
-  "Премьер-Лига и др. дивизионы; Кубок СССР/России": "Premier League and other divisions; USSR/Russia Cup",
-  "Премьер-Лига и др. лиги; Кубок Украины": "Premier League and other leagues; Ukrainian Cup",
-  "Приквелы, сиквелы, триквелы, квадриквелы": "Prequels, sequels, trequels, quadrequels",
-  "Прикладные программы, не вошедшие ни в один из разделов": "Applied programs not included in any section",
-  "Прилеплены": "Pinned",
-  "Проблемы со скоростью скачивания и отдачи": "Download and upload speed problems",
-  "Проблемы, вопросы и предложения по работе форума и трекера": "Problems, questions and suggestions about the forum and tracker",
-  "Провайдеры Беларуси": "ISPs of Belarus",
-  "Провайдеры Германии": "ISPs of Germany",
-  "Провайдеры Екатеринбурга": "ISPs of Yekaterinburg",
-  "Провайдеры Израиля": "ISPs of Israel",
-  "Провайдеры Казахстана": "ISPs of Kazakhstan",
-  "Провайдеры Москвы и Московской области": "ISPs of Moscow and the Moscow region",
-  "Провайдеры Прибалтики": "ISPs of the Baltic states",
-  "Провайдеры Санкт-Петербурга и Ленинградской области": "ISPs of Saint Petersburg and the Leningrad region",
-  "Провайдеры Украины": "ISPs of Ukraine",
-  "Программы для верстки, управлению печатью, редакторы и менеджеры шрифтов": "Programs for layout, print management, font editors and managers",
-  "Программы для для резервного копирования и восстановления данных": "Programs for data backup and recovery",
-  "Программы для записи, эмуляции и общей работы с CD/DVD/Blu-Ray/HDDVD": "Programs for burning, emulating and general work with CD/DVD/Blu-Ray/HDDVD",
-  "Программы для изменения внешнего вида Windows": "Programs for changing the appearance of Windows",
-  "Программы для конвертирования между различными аудио и видео форматами": "Programs for converting between various audio and video formats",
-  "Программы для монтирования и обработки видео": "Programs for video editing and processing",
-  "Программы для монтирования и обработки звука": "Programs for audio editing and processing",
-  "Программы для обнаружения и удаления компьютерных вирусов и других вредоносных программ": "Programs for detecting and removing computer viruses and other malware",
-  "Программы для программирования структуры диска, логики поведения пунктов интерактивного меню, создания DVD-видео из фото": "Programs for authoring disc structure, interactive menu logic, creating DVD-Video from photos",
-  "Программы для проигрывания видео- аудио файлов и дисков, каталоги заторы дисков, фильмов": "Programs for playing video and audio files and discs, disc and movie catalogers",
-  "Программы для просмотра и сортировки (фотоальбомы) изображений": "Programs for viewing and sorting images (photo albums)",
-  "Программы для работы с файловой системой, дефрагментации, восстановления, удаления данных": "Programs for working with the file system, defragmentation, recovery, data deletion",
-  "Программы для создания 2D анимаций любого рода (Флэш, гиф...)": "Programs for creating 2D animations of any kind (Flash, GIF...)",
-  "Программы для создания архитектурных проектов, дизайна интерьера, мебели, ландшафта": "Programs for creating architectural projects, interior design, furniture, landscape",
-  "Программы и плагины для создания 3D моделей, персонажей, сцен, рендеринга": "Programs and plug-ins for creating 3D models, characters, scenes, rendering",
-  "Протестантизм. Католицизм. Буддизм. Иудаизм.": "Protestantism. Catholicism. Buddhism. Judaism.",
-  "Профессиональные студии закадрового перевода и дубляжа": "Professional voice-over and dubbing studios",
-  "Процесс": "Process",
-  "Прочие устройства": "Other devices",
-  "Психодиагностика, клиническая, специальная и коррекционная психология": "Psychodiagnostics, clinical, special and correctional psychology",
-  "Психологические и бизнес-тренинги, коучинг и акмеология": "Psychological and business trainings, coaching and acmeology",
-  "Работа с BLU RAY и HD-DVD": "Working with BLU-RAY and HD-DVD",
-  "Работа с DVD": "Working with DVD",
-  "Раздачи Scene": "Scene releases",
-  "Раздачи, не вошедшие в основные разделы": "Releases not included in the main sections",
-  "Раздел для жалоб (недоступность Рутрекера вне РФ)": "Complaints section (RuTracker unavailable outside Russia)",
-  "Раздел для отечественных и зарубежных авторов.": "Section for domestic and foreign authors.",
-  "Раздел для тем, которые не подходят ни под одну другую категорию.\nДействуют общие правила форума.\nТупой флуд и бессмысленные темы удаляются.": "Section for topics that do not fit any other category.\nGeneral forum rules apply.\nPointless flood and meaningless topics are deleted.",
-  "Различные \"немузыкальные\" звуки: шумы, звуки окружающей среды и прочее": "Various \"non-musical\" sounds: noises, ambient sounds and more",
-  "Растительный и животный мир": "Flora and fauna",
-  "Растровые и векторные клипарты, выкладываемые авторами работ": "Raster and vector clip art posted by the authors of the works",
-  "Редактирование, создание и обработка изображений": "Image editing, creation and processing",
-  "Рестлинг XX века, WWF, WCW, ECW, etc": "20th century wrestling, WWF, WCW, ECW, etc",
-  "Решение всевозможных Железных проблем и прочее обсуждение Железа": "Solving all kinds of hardware problems and other hardware discussion",
-  "Решения для вычисления и обработки научных задач (математика, статистика и пр.)": "Solutions for scientific computing and processing (mathematics, statistics, etc.)",
-  "Риддимы, миксы, сборники": "Riddims, mixes, compilations",
-  "Ролевая игра (RPG) — жанр компьютерных игр, в котором игрок управляет одним или несколькими персонажами, каждый из которых описан набором численных характеристик, списком способностей и умений.": "Role-playing game (RPG) — a computer game genre in which the player controls one or several characters, each described by a set of numerical characteristics, a list of abilities and skills.",
-  "Ролики, клипы и иное музыкальное видео на аниме-тематику": "Clips, videos and other music video on anime themes",
-  "Романтическое фэнтези, женское романтическое фэнтези": "Romantic fantasy, women's romantic fantasy",
-  "Российские/советские актёры и фильмы с их участием": "Russian/Soviet actors and their films",
-  "Российские/советские режиссёры и их творчество": "Russian/Soviet directors and their work",
-  "Ростелеком (регионы)": "Rostelecom (regions)",
-  "Ростелеком/ОнЛайм (Москва)": "Rostelecom/OnLime (Moscow)",
-  "РПЛ, Первая лига, Кубок России, Суперкубок, товарищеские турниры и матчи": "RPL, First League, Russian Cup, Super Cup, friendly tournaments and matches",
-  "Руководство и Персонал": "Management and Personnel",
-  "Русификаторы, англофикаторы, файлы оригинальных озвучек для игр и т. п.": "Localizations, English patches, original voice-over files for games, etc.",
-  "С#, С++, VisualBasic, Delphi, ASP.NET, QT, Python, Java, etc.": "C#, C++, VisualBasic, Delphi, ASP.NET, QT, Python, Java, etc.",
-  "садоводство, огородничество, дрессура, ландшафтный дизайн": "gardening, vegetable growing, animal training, landscape design",
-  "Самиздат, статьи из журналов, фрагменты книг, любительские переводы": "Self-published works, magazine articles, book excerpts, amateur translations",
-  "САПР, Архитектура, Расчеты и Исследования": "CAD, Architecture, Calculations and Research",
-  "Сборники векторных клипартов от известных производителей": "Vector clip art collections from well-known manufacturers",
-  "Свой бизнес": "Own business",
-  "Семитские, тюркские, кавказские, тайский, корейский и др.": "Semitic, Turkic, Caucasian, Thai, Korean, etc.",
-  "Сетевое оборудование": "Network equipment",
-  "Силовые виды спорта: StrongMan, PowerLifting, ArmWrestling, Тяжёлая атлетика": "Strength sports: StrongMan, PowerLifting, ArmWrestling, Weightlifting",
-  "Симулятор — жанр компьютерных игр, предназначенных для тщательного моделирования реальной деятельности.": "Simulator — a computer game genre designed for careful simulation of real activities.",
-  "Ски-альпинизм": "Ski mountaineering",
-  "См. также": "See also",
-  "см.также": "see also",
-  "См.также": "See also",
-  "События в Украине, России глазами СМИ и блоггеров": "Events in Ukraine and Russia through the eyes of the media and bloggers",
-  "Создан подраздел": "Subforum created",
-  "Создание, редактирование, конвертирование файлов PDF и DjVu и плагины для программ": "Creating, editing, converting PDF and DjVu files and plug-ins for programs",
-  "Сольная музыка, камерная (дуэты, трио, квартеты...), оркестровая (концерты, симфонии и др.)": "Solo music, chamber (duets, trios, quartets...), orchestral (concertos, symphonies, etc.)",
-  "Сообщ.": "Posts",
-  "Социальная, гендерная, семейная психология, конфликтология, этнопсихология, психология общения и лидерства": "Social, gender, family psychology, conflict studies, ethnopsychology, psychology of communication and leadership",
-  "Спецслужбы, правоохранительные и другие силовые структуры": "Special services, law enforcement and other security agencies",
-  "спортивная гимнастика, художественная гимнастика, стрельба пулевая, стрельба стендовая, стрельба из лука.": "artistic gymnastics, rhythmic gymnastics, rifle shooting, trap shooting, archery.",
-  "Страница": "Page",
-  "Стратегия — один из основных жанров компьютерных игр, в котором игроку для победы необходимо применять стратегическое мышление.": "Strategy — one of the main computer game genres in which the player must apply strategic thinking to win.",
-  "Стрелковое оружие стран мира, история, техническая и справочная литература": "Firearms of the world, history, technical and reference literature",
-  "Судостроение, станкостроение, приборостроение, транспортное машиностроение, конструирование и т.д.": "Shipbuilding, machine tool building, instrument making, transport engineering, design, etc.",
-  "Суперсерии: клубы и сборные; тов. матчи и турниры...": "Super series: clubs and national teams; friendly matches and tournaments...",
-  "также см.": "also see",
-  "Также см.": "Also see",
-  "Текстовые процессоры, электронные таблицы, презентации, планировщики, построение графиков и блок-схем": "Word processors, spreadsheets, presentations, planners, graph and flowchart building",
-  "Телепередачи (HD Video), не являющиеся документалистикой,  ток-шоу и пр.": "TV programs (HD Video) that are not documentaries, talk shows, etc.",
-  "Телефонные справочники и иные базы данных, находящиеся в свободном доступе": "Phone directories and other freely available databases",
-  "Тематические подборки векторных клипартов собственного производства или неизвестного происхождения": "Themed collections of vector clip art of own production or unknown origin",
-  "Тематические подборки растровых клипартов и текстур собственного производства или неизвестного происхождения": "Themed collections of raster clip art and textures of own production or unknown origin",
-  "Тематические подборки ссылок": "Themed link collections",
-  "Темы": "Topics",
-  "Теннис. Настольный теннис. Бадминтон. Бейсбол. Софтбол. Гольф. Конный спорт. Парусный спорт. Сёрфинг. Скейтбординг. Спортивное скалолазание. Триатлон. Тяжёлая атлетика.": "Tennis. Table tennis. Badminton. Baseball. Softball. Golf. Equestrian. Sailing. Surfing. Skateboarding. Sport climbing. Triathlon. Weightlifting.",
-  "То, что не относится к перечисленным выше устройствам": "Anything not related to the devices listed above",
-  "только новые сообщения": "new posts only",
-  "только новые темы": "new topics only",
-  "Торрент": "Torrent",
-  "Торрент скачан": "Torrent downloaded",
-  "Торрент-клиенты для мобильных устройств": "Torrent clients for mobile devices",
-  "Трибьюты и сборники кавер-версий на игровую музыку": "Tributes and cover-version collections of game music",
-  "ТТК (ТрансТелеКом)": "TTK (TransTeleCom)",
-  "Узкоспециализированные издания (футбол, хоккей, шахматы, фитнес и т.п.) раздаются в тематических подразделах!": "Highly specialized publications (football, hockey, chess, fitness, etc.) are distributed in thematic subforums!",
-  "Униформология, сигнуманистика, филобутанистика, коллекционное оружие и др.": "Uniformology, signumismatics, philobutanistics, collectible weapons, etc.",
-  "Упорядочить по:": "Sort by:",
-  "Учебная литература для детского сада и начальной школы (до 4 класса)": "Educational literature for kindergarten and primary school (up to 4th grade)",
-  "Учебники, задачники, решебники, ЕГЭ, ОГЭ": "Textbooks, problem books, solution books, Unified State Exam, Basic State Exam",
-  "Учебники, прописи, рабочие тетради": "Textbooks, copybooks, workbooks",
-  "Фантастика СССР, Российская, русскоязычных авторов  ближнего и дальнего зарубежья": "Fiction from the USSR, Russia, and Russian-speaking authors from near and far abroad",
-  "Фигурное катание на Зимних Олимпийские играх 2022": "Figure skating at the 2022 Winter Olympics",
-  "Фигурное катание на Зимних Олимпийские играх 2026": "Figure skating at the 2026 Winter Olympics",
-  "Фильмографии (Авторское кино)": "Filmographies (Author's cinema)",
-  "Фильмы Восточной и Юго-Восточной Азии не вошедшие в Арт-хаус и авторское кино": "East and Southeast Asian films not included in Art House and Author's Cinema",
-  "Фильмы выпущенные на территории СССР до 1991 г.": "Films released in the USSR before 1991",
-  "Фильмы и телепередачи на военную тематику. Для видео, посвященного Второй мировой войне, существует другой подраздел": "Films and TV programs on military themes. For video about World War II there is a separate subforum",
-  "фильмы категории \"Б\" / эксплуатационное кино / киномусор": "\"B\" movies / exploitation cinema / trash cinema",
-  "Фильмы категории \"Б\" / эксплуатационное кино / киномусор": "\"B\" movies / exploitation cinema / trash cinema",
-  "Фильмы производства СССР и России": "Films made in the USSR and Russia",
-  "Фильмы производства СССР и России в DVD-формате": "Films made in the USSR and Russia in DVD format",
-  "Фильмы производства СССР и России в HDTV-формате": "Films made in the USSR and Russia in HDTV format",
-  "Фильмы сделанные за пределами СССР и России в DVD-формате": "Films made outside the USSR and Russia in DVD format",
-  "Фильмы, снятые за пределами СССР и России в HDTV-формате": "Films made outside the USSR and Russia in HDTV format",
-  "ФИЛЬТР по разделу (max: 250)": "FILTER by forum (max: 250)",
-  "ФИЛЬТР по разделу (max: 50)": "FILTER by forum (max: 50)",
-  "Фольклорная, Народная, Эстрадная музыка Кавказа и Закавказья (lossy и lossless)": "Folklore, Folk, Pop music of the Caucasus and Transcaucasia (lossy and lossless)",
-  "Форумные игры": "Forum games",
-  "Фотографии городов и морей, сёл и гор, и вообще разных местностей, далёких и не очень :)": "Photos of cities and seas, villages and mountains, and various places in general, far and not so far :)",
-  "Фотоклуб. Весь мир на ладони": "Photo club. The whole world at your fingertips",
-  "Футбол в формате  сверхвысокой четкости": "Football in ultra-high definition",
-  "Футбол. Баскетбол. Волейбол. Гандбол. Водное поло. Регби. Хоккей на траве": "Football. Basketball. Volleyball. Handball. Water polo. Rugby. Field hockey",
-  "футзал": "futsal",
-  "хип-хоп, брейк, поппинг, локинг, хаус, крамп, go-go, electro...": "hip-hop, breaking, popping, locking, house, krump, go-go, electro...",
-  "Хоккей на ЗОИ 2022": "Hockey at the 2022 Winter Olympics",
-  "Хоккей на ЗОИ 2026": "Hockey at the 2026 Winter Olympics",
-  "Хоккей с шайбой, хоккей с мячом (бенди), хоккей на траве": "Ice hockey, bandy, field hockey",
-  "Хрестоматии и учебники, научно-популярная литература": "Readers and textbooks, popular science literature",
-  "Чемпионаты мира и Европы, Олимпийские игры": "World and European Championships, Olympic Games",
-  "Шансон, Авторская песня, Сборные концерты, МДЖ (Неофициальные DVD Видео)": "Chanson, Author's song, Concert compilations, MDJ (Unofficial DVD Video)",
-  "Швеция, Норвегия, Дания, Финляндия и Исландия": "Sweden, Norway, Denmark, Finland and Iceland",
-  "Школы и направления психотерапии, психологическое консультирование": "Schools and directions of psychotherapy, psychological counseling",
-  "Экшен (англ. action) — жанр компьютерных игр, в котором делается упор на эксплуатацию физических возможностей игрока, таких как зрительно-моторная координация и скорость реакции.": "Action — a computer game genre that emphasizes the player's physical abilities, such as hand-eye coordination and reaction speed.",
-  "Энциклопедии, справочники, техническая самодеятельность": "Encyclopedias, reference books, technical hobbies",
-  "Этническая музыка Австралии, Тихого и Индийского океанов (lossy и lossless)": "Ethnic music of Australia, the Pacific and Indian Oceans (lossy and lossless)",
-  "Этнология, этногенез, историческая и физическая антропология": "Ethnology, ethnogenesis, historical and physical anthropology",
-  "Amiga, ZX Spectrum и другие, несовместимые с IBM PC.": "Amiga, ZX Spectrum and others incompatible with IBM PC.",
-  "Bundesliga и др. лиги; Кубок Германии": "Bundesliga and other leagues; DFB-Pokal",
-  "CAD, CAM, CAE, CAPP, математическое моделирование, статистика, GIS и т.п.": "CAD, CAM, CAE, CAPP, mathematical modeling, statistics, GIS, etc.",
-  "DVDA, ADVD, SACD, BluRay, Апмиксы (Upmixes), Даунмиксы (Downmixes)": "DVDA, ADVD, SACD, BluRay, Upmixes, Downmixes",
-  "Folk-Rock, Folk-Punk, Songwriter, любая рок-музыка с элементами фольклора": "Folk-Rock, Folk-Punk, Songwriter, any rock music with folklore elements",
-  "Indie Rock, Indie Pop, Dream Pop, Brit-Pop, независимая музыка": "Indie Rock, Indie Pop, Dream Pop, Brit-Pop, independent music",
-  "Indie-Pop, Math-Rock, New Wave, независимая рок-музыка, Punk, Hardcore": "Indie-Pop, Math-Rock, New Wave, independent rock music, Punk, Hardcore",
-  "LaLiga (Primera División) и др. дивизионы; Кубок Испании": "LaLiga (Primera División) and other divisions; Copa del Rey",
-  "Ligue 1 и др. лиги; Кубок Франции, Кубок Лиги": "Ligue 1 and other leagues; Coupe de France, Coupe de la Ligue",
-  "Netbynet, Puzzle, ПетерСтар, Синтерра, Югрател и другие": "Netbynet, Puzzle, PeterStar, Sinterra, Yugratel and others",
-  "New Age, Relax, Meditative, Рэп, Хип-Хоп, R'n'B, Reggae, Ska, Dub (Видео)": "New Age, Relax, Meditative, Rap, Hip-Hop, R'n'B, Reggae, Ska, Dub (Video)",
-  "New Age, Relax, Meditative, Рэп, Хип-Хоп, R'n'B, Reggae, Ska, Dub (DVD Видео)": "New Age, Relax, Meditative, Rap, Hip-Hop, R'n'B, Reggae, Ska, Dub (DVD Video)",
-  "New Age, Relax, Meditative, Рэп, Хип-Хоп, R'n'B, Reggae, Ska, Dub (HD Видео)": "New Age, Relax, Meditative, Rap, Hip-Hop, R'n'B, Reggae, Ska, Dub (HD Video)",
-  "Premier League и др. лиги; Кубок Англии, Кубок Лиги": "Premier League and other leagues; FA Cup, League Cup",
-  "Puroresu, Lucha Libre, Европейский рестлинг, НФР, etc": "Puroresu, Lucha Libre, European wrestling, NFR, etc",
-  "Regular season (Чемпионат) и Stanley Cup (Кубок Стэнли); AHL...": "Regular season (Championship) and Stanley Cup; AHL...",
-  "Regular season (Чемпионат) и Stanley Cup (Кубок Стэнли); WHA...": "Regular season (Championship) and Stanley Cup; WHA...",
-  "ROH, CZW, PWG, CHIKARA, WXW, SHIMMER и другие независимые промоушены США": "ROH, CZW, PWG, CHIKARA, WXW, SHIMMER and other independent US promotions",
-  "Serie A и др. серии; Кубок Италии": "Serie A and other series; Coppa Italia",
-  "TOR, I2P, ONION и другие распределенные сети": "TOR, I2P, ONION and other distributed networks",
-  "µTorrent и BitTorrent": "µTorrent and BitTorrent"
-};
+    "Тема": "Topic",
+    "Темы": "Topics",
+    "Автор": "Author",
+    "Добавлен": "Added",
+    "Добавлено": "Added",
+    "Ответы": "Replies",
+    "Отв.": "Replies",
+    "Ответов": "Replies",
+    "Сообщения": "Posts",
+    "Сообщений": "Posts",
+    "Сообщ.": "Posts",
+    "Посл. сообщение": "Last post",
+    "Торрент": "Torrent",
+    "Раздача": "Torrent",
+    "Сиды": "Seeds",
+    "Личи": "Leechers",
+    "Пиров": "Peers",
+    "Живых": "Active",
+    "проверено": "Verified",
+    "не проверено": "Unverified",
+    "не оформлено": "Not formatted",
+    "недооформлено": "Incomplete",
+    "сомнительно": "Doubtful",
+    "повтор": "Duplicate",
+    "поглощена": "Absorbed",
+    "некондиция": "Substandard",
+    "премодерация": "Pre-moderation",
+    "закрыто": "Closed",
+    "закрыто правообладателем": "Closed by rightsholder",
+    "временная": "Temporary",
+    "обычная": "Regular",
+    "золотая": "Gold",
+    "серебряная": "Silver",
+    "Для некондиционных раздач": "Substandard torrents",
+    "Для некондиционных раздач (HD Video)": "Substandard torrents (HD Video)",
+    "Для некондиционных раздач (UHD Video)": "Substandard torrents (UHD Video)",
 
-  // =========================================================================
-  // TOPIC_DICT — torrent page header/stats/download box, wishlist
-  // ("Future downloads") page, show-options panel and shared tooltips.
-  // =========================================================================
-  const TOPIC_DICT = {
-  "»» Выберите форум для перехода": "»» Select a forum to jump to",
-  "[Код]": "[Code]",
-  "[ЛС]": "[PM]",
-  "[Профиль]": "[Profile]",
-  "аватары": "avatars",
-  "В разделе": "In this section",
-  "В этой теме": "In this topic",
-  "Ваши сообщения в разделе": "Your posts in this section",
-  "Версия для печати": "Printable version",
-  "Вверх": "Up",
-  "Вернуться на главную": "Back to home",
-  "Вниз": "Down",
-  "Время добавления в список закачек": "Time added to the downloads list",
-  "Добавить в «Будущие закачки»": "Add to \"Future downloads\"",
-  "Добавлено": "Added",
-  "Для отключения автоудаления из списка удерживайте клавишу": "To disable auto-removal from the list, hold the",
-  "дней": "days",
-  "загружается...": "loading...",
-  "золотая": "gold",
-  "Информация": "Information",
-  "Как качать": "How to download",
-  "Как пополнить баланс Steam": "How to top up your Steam balance",
-  "картинки в сообщениях": "images in posts",
-  "картинки званий": "rank images",
-  "Мой IP": "My IP",
-  "Не показывать": "Do not show",
-  "не оформлено": "not formatted",
-  "не проверено": "not verified",
-  "Нет совпадений": "No matches",
-  "Несовпадающие файлы": "Non-matching files",
-  "недооформлено": "incomplete",
-  "некондиция": "substandard",
-  "нет описания": "no description",
-  "обычная": "regular",
-  "Опубликовать ссылку в Facebook": "Share link on Facebook",
-  "Опубликовать ссылку в LiveJournal": "Share link on LiveJournal",
-  "Опубликовать ссылку в Twitter": "Share link on Twitter",
-  "Опубликовать ссылку в Вконтакте": "Share link on VKontakte",
-  "Отметить/Снять отметку": "Select/Deselect",
-  "Покраснели раздачи?": "Torrents turned red?",
-  "повтор": "duplicate",
-  "подписи": "signatures",
-  "Показывать": "Show",
-  "поглощена": "absorbed",
-  "Последние поблагодарившие": "Latest thanks",
-  "Проверить ваш IP на этой раздаче": "Check your IP on this torrent",
-  "премодерация": "pre-moderation",
-  "проверено": "verified",
-  "при скачивании торрент-файла на странице раздачи.": "key while downloading the torrent file on the torrent page.",
-  "Развернуть": "Expand",
-  "Раздача": "Torrent",
-  "Россия": "Russia",
-  "Свернуть": "Collapse",
-  "Свернуть некорневые директории": "Collapse non-root directories",
-  "серебряная": "silver",
-  "Сказать \"Спасибо\"": "Say \"Thanks\"",
-  "смайлики": "smileys",
-  "Совпадающие по размеру файлы": "Files matching by size",
-  "Сравнение с раздачей:": "Comparison with torrent:",
-  "Сравнить с др. раздачей": "Compare with another torrent",
-  "Список файлов": "File list",
-  "спойлер открытым": "spoiler open",
-  "сомнительно": "doubtful",
-  "Срок хранения:": "Retention period:",
-  "Статистика раздачи": "Torrent statistics",
-  "Статус:": "Status:",
-  "сравниваемая": "compared",
-  "Темы": "Topics",
-  "Тип:": "Type:",
-  "Увел./умен. окно": "Enlarge/reduce window",
-  "Удалить": "Delete",
-  "Удалить выделенное из списка": "Delete selected from the list",
-  "удалить": "remove",
-  "У вас нет будущих закачек": "You have no future downloads",
-  "флаги": "flags",
-  "шт.": "pcs.",
-  "эта раздача": "this torrent",
-  "Переключить": "Toggle",
-  "Поиск на rutracker.org": "Search on rutracker.org",
-  "Имя ↓": "Name ↓",
-  "Размер ↓": "Size ↓",
-  "Скачать .torrent": "Download .torrent",
-  "Скачать по magnet-ссылке": "Download via magnet link",
-  "Сообщений:": "Posts:",
-  "Скрыть категории": "Hide categories",
-  "другие раздачи...": "other torrents...",
-  "О проделанной работе": "About the work done",
-  "Приватные форумы": "Private forums",
-  "дн.": "days",
-  "сида не было": "no seeder for",
-  "Сиды": "Seeds",
-  "Личи": "Leechs",
-  "Для показа необходимо включить JavaScript": "JavaScript must be enabled to display this",
-  "Требует отключения блокировщика всплывающих окон! До 20-ти вкладок за один раз": "Requires disabling your pop-up blocker! Up to 20 tabs at once",
-  "От": "From",
-  "Дата": "Date",
-  "В этой папке нет сообщений": "No messages in this folder",
-  "Отметить / Переключить": "Select / Toggle",
-  "Удалить отмеченное": "Delete selected",
-  "Удалить все (очистить папку)": "Delete all (empty folder)",
-  "Личное сообщение": "Private message",
-  "Отправить личное сообщение": "Send private message",
-  "Имя": "Name",
-  "Заголовок": "Subject",
-  "Сообщение": "Message",
-  "Дополнительные смайлики": "More smileys",
-  "Шрифт:": "Font:",
-  "Цвет шрифта:": "Font color:",
-  "Тёмно-красный": "Dark red",
-  "Коричневый": "Brown",
-  "Оранжевый": "Orange",
-  "Красный": "Red",
-  "Фиолетовый": "Violet",
-  "Зелёный": "Green",
-  "Тёмно-Зелёный": "Dark green",
-  "Серый": "Gray",
-  "Оливковый": "Olive",
-  "Синий": "Blue",
-  "Тёмно-синий": "Dark blue",
-  "Индиго": "Indigo",
-  "Тёмно-Голубой": "Dark cyan",
-  "Маленький": "Small",
-  "Обычный": "Normal",
-  "Большой": "Large",
-  "Огромный": "Huge",
-  "Выравнивание:": "Alignment:",
-  "По левому краю": "Left",
-  "По правому краю": "Right",
-  "По центру": "Center",
-  "По ширине": "Justify",
-  "Картинка:": "Image:",
-  "Слева": "Left",
-  "Справа": "Right",
-  "10% экрана": "10% of screen",
-  "По высоте строки": "Line height",
-  "Для отправки сообщений необходимo включить JavaScript": "JavaScript must be enabled to send messages",
-  "Новая строка": "New line",
-  "Отступ": "Indent",
-  "Форматированный текст": "Formatted text",
-  "Рамка": "Frame",
-  "В одну строку": "Single line",
-  "Жирный (Ctrl+B)": "Bold (Ctrl+B)",
-  "Курсив (Ctrl+I)": "Italic (Ctrl+I)",
-  "Подчеркнутый (Ctrl+U)": "Underline (Ctrl+U)",
-  "Перечеркнутый": "Strikethrough",
-  "Цитата (Ctrl+Q)": "Quote (Ctrl+Q)",
-  "Картинка (Ctrl+R)": "Image (Ctrl+R)",
-  "Ссылка (Ctrl+Y) Пример: [url=http://...]текст[/url]": "Link (Ctrl+Y) Example: [url=http://...]text[/url]",
-  "Список (Ctrl+L)": "List (Ctrl+L)",
-  "Элемент списка (Ctrl+0)": "List item (Ctrl+0)",
-  "Горизонтальная линия (Ctrl+8)": "Horizontal line (Ctrl+8)",
-  "Код (Ctrl+K)": "Code (Ctrl+K)",
-  "Спойлер (Ctrl+S)": "Spoiler (Ctrl+S)",
-  "Цитировать выделенный текст": "Quote selected text",
-  "Очистить окно ввода": "Clear input box",
-  "Параметры запроса": "Query options",
-  "Поиск по автору": "Search by author",
-  "Показывать результаты как:": "Show results as:",
-  "Сообщения": "Posts",
-  "Новые с последнего посещения": "New since last visit",
-  "Как пользоваться поиском?": "How to use search?",
-  "Поиск только по трекеру": "Search tracker only",
-  "GENERATION.TORRENT - общий раздел": "GENERATION.TORRENT - general section",
-  "Авторская песня, Шансон": "Author's Songs, Chanson",
-  "Музыка разных жанров": "Music of various genres",
-  "Рок, металл": "Rock, metal",
-  "Джазовая и блюзовая музыка": "Jazz & Blues Music",
-  "Подходящих тем или сообщений не найдено": "No matching topics or posts found",
-  "Вернуться на страницу поиска": "Back to the search page",
-  "Всего учтено + Сегодня": "Total counted + Today",
-  "Список раздач, ушедших в архив из-за отсутствия сида": "List of torrents archived due to lack of seeders",
-  "[Цитировать]": "[Quote]",
-  "добавить": "add",
-  "Перейти к цитируемому сообщению": "Go to quoted post",
-  "Ответить": "Reply",
-  "Недостаточно параметров для поиска": "Not enough search parameters",
-  "Возможной причиной отключения JavaScript может быть некорректная работа блокировщика рекламы": "A possible cause of JavaScript being disabled is an ad blocker not working correctly",
-  "Чемпионат Мира 2026": "World Cup 2026",
-  "Новогодний раздел": "New Year section",
-  "18 сентября - День Рождения Рутрекера": "September 18 - RuTracker Birthday",
-  "Красная книга раздач трекера": "Red Book of tracker torrents",
-  "Прием в группу Хранители": "Joining the Keepers group",
-  "Принимаем заявки на присвоение материалу статуса Антикварного": "Accepting applications for the Antiquarian status of materials",
-  "Кому": "To",
-  "Не найдено": "Not found",
-  "В папке": "The",
-  "находятся отправленные, но еще не прочитанные получателем сообщения. В": "folder contains messages that were sent but not yet read by the recipient. They move to",
-  "они попадают только после того, как получатель их прочтет. Сообщения, находящиеся в папке": "only after the recipient reads them. Messages in the",
-  ", можно отредактировать или удалить.": " folder can be edited or deleted.",
-  "закрыто": "closed",
-  "закрыто правообладателем": "closed by rightsholder",
-  "временная": "temporary"
-};
+    "Скачать .torrent": "Download .torrent",
+    "Скачать по magnet-ссылке": "Download via magnet link",
+    "Список файлов": "File list",
+    "Добавить в «Будущие закачки»": "Add to Future downloads",
+    "Сказать \"Спасибо\"": "Say Thanks",
+    "Последние поблагодарившие": "Latest thanks",
+    "Статистика раздачи": "Torrent statistics",
+    "Статус": "Status",
+    "Тип": "Type",
+    "Сравнить с др. раздачей": "Compare with another torrent",
+    "Покраснели раздачи?": "Torrents turned red?",
+    "Как тут качать": "How to download here",
+    "Как качать": "How to download",
+    "Развернуть": "Expand",
+    "Свернуть": "Collapse",
+    "показать": "Show",
+    "Скрыть категории": "Hide categories",
+    "Вверх": "Top",
+    "Вниз": "Bottom",
+    "Пред.": "Prev",
+    "След.": "Next",
+    "Страница": "Page",
+    "Страницы": "Pages",
+    "Ответить": "Reply",
+    "Отправить": "Send",
+    "[Цитировать]": "[Quote]",
+    "[Профиль]": "[Profile]",
+    "[ЛС]": "[PM]",
+    "[Код]": "[Code]",
+    "Сегодня": "Today",
+    "Вчера": "Yesterday",
+    "Нет": "None",
+    "Да": "Yes",
+    "Удалить": "Delete",
+    "Опции показа": "Display options",
+    "Показывать": "Show",
+    "Не показывать": "Do not show",
+    "Вернуться на главную": "Back to home",
+    "Версия для печати": "Printable version",
+    "Хранители": "Keepers",
+    "Хранитель": "Keeper",
+    "Антиквары": "Antiquarians",
+    "Антиквар": "Antiquarian",
+    "Модераторы": "Moderators",
+    "Модератор": "Moderator",
+    "Администратор": "Administrator",
+    "Пользователь": "User",
+    "Гость": "Guest",
+    "Стаж": "Member for",
+    "Откуда": "From",
+    "Отдано": "Uploaded",
+    "Сидируемые раздачи": "Seeding torrents",
+    "Входящие": "Inbox",
+    "Исходящие": "Outbox",
+    "Отправленные": "Sent",
+    "Сохранённые": "Saved",
+    "Новогодний раздел": "New Year section",
+    "НОВОГОДНИЙ РАЗДЕЛ": "New Year section",
 
-  // =========================================================================
-  // PROFILE_DICT — profile edit form labels and the country list.
-  // =========================================================================
-  const PROFILE_DICT = {
-  "Редактирование профиля": "Edit profile",
-  "Регистрационная информация": "Registration information",
-  "Поля, отмеченные *, обязательны к заполнению": "Fields marked * are required",
-  "Имя: *": "Name: *",
-  "Текущий пароль: *": "Current password: *",
-  "Введите текущий пароль, если хотите изменить его или e-mail": "Enter your current password if you want to change it or your e-mail",
-  "Новый пароль: *": "New password: *",
-  "Введите новый пароль, если меняете текущий": "Enter a new password if you are changing the current one",
-  "(максимум:": "(maximum:",
-  "символов)": "characters)",
-  "Персональная информация": "Personal information",
-  "Интересы:": "Interests:",
-  "Личные настройки": "Personal settings",
-  "Подпись:": "Signature:",
-  "Макс. ШИРИНА×ВЫСОТА картинок: 750×80 px": "Max WIDTH×HEIGHT of images: 750×80 px",
-  "Макс. вес картинок: 150 KB": "Max image size: 150 KB",
-  "Макс. длина текста: 750 символов": "Max text length: 750 characters",
-  "Запрещены ссылки на сторонние ресурсы сети": "Links to third-party sites are prohibited",
-  "Как отключить показ подписей": "How to hide signatures",
-  "[предпросмотр]": "[preview]",
-  "очистить": "clear",
-  "Отключить получение и отправку ЛС:": "Disable receiving and sending PMs:",
-  "Да": "Yes",
-  "Раздачи": "Torrents",
-  "Включить учет отданного:": "Enable upload stats tracking:",
-  "Скрывать список активных раздач:": "Hide the list of active torrents:",
-  "Добавлять ретрекер в торрент-файлы:": "Add retracker to torrent files:",
-  "Добавлять название темы в имя скачиваемого торрент-файла:": "Add topic title to the downloaded torrent file name:",
-  "Отключить анимацию иконок:": "Disable icon animation:",
-  "Управление аватарой": "Avatar management",
-  "Изображение под вашим именем в сообщениях": "Image under your name in posts",
-  "Максимальные ШИРИНА и ВЫСОТА: 100x100 пикселов": "Maximum WIDTH and HEIGHT: 100x100 pixels",
-  "Максимальный вес: 30 KB": "Maximum size: 30 KB",
-  "Подробнее об ограничениях...": "More about the restrictions...",
-  "Загрузить аватару:": "Upload avatar:",
-  "Удалить изображение": "Delete image",
-  "Засекречен": "Undisclosed",
-  "GMT (время по гринвичу)": "GMT (Greenwich Mean Time)",
-  "GMT + 3 (Московское время)": "GMT + 3 (Moscow time)",
-  "» Выберите страну": "» Select country",
-  "Абхазия": "Abkhazia", "Австралия": "Australia", "Австрия": "Austria", "Азербайджан": "Azerbaijan",
-  "Албания": "Albania", "Алжир": "Algeria", "Ангола": "Angola", "Андорра": "Andorra",
-  "Антигуа и Барбуда": "Antigua and Barbuda", "Аргентина": "Argentina", "Армения": "Armenia",
-  "Афганистан": "Afghanistan", "Багамы": "Bahamas", "Бангладеш": "Bangladesh", "Барбадос": "Barbados",
-  "Бахрейн": "Bahrain", "Беларусь": "Belarus", "Белиз": "Belize", "Бельгия": "Belgium", "Бенин": "Benin",
-  "Болгария": "Bulgaria", "Боливия": "Bolivia", "Босния и Герцеговина": "Bosnia and Herzegovina",
-  "Ботсвана": "Botswana", "Бразилия": "Brazil", "Бруней": "Brunei", "Буркина-Фасо": "Burkina Faso",
-  "Бурунди": "Burundi", "Бутан": "Bhutan", "Вануату": "Vanuatu", "Великобритания": "United Kingdom",
-  "Венгрия": "Hungary", "Венесуэла": "Venezuela", "Вьетнам": "Vietnam", "Габон": "Gabon", "Гаити": "Haiti",
-  "Гайана": "Guyana", "Гамбия": "Gambia", "Гана": "Ghana", "Гватемала": "Guatemala", "Гвинея": "Guinea",
-  "Гвинея-Бисау": "Guinea-Bissau", "Гондурас": "Honduras", "Гонконг": "Hong Kong", "Гренада": "Grenada",
-  "Греция": "Greece", "Грузия": "Georgia", "Дания": "Denmark", "Джибути": "Djibouti", "Доминика": "Dominica",
-  "Доминиканская Республика": "Dominican Republic", "Египет": "Egypt", "ЕС": "EU", "Заир": "Zaire",
-  "Замбия": "Zambia", "Зимбабве": "Zimbabwe", "Израиль": "Israel", "Индия": "India", "Индонезия": "Indonesia",
-  "Иордания": "Jordan", "Ирак": "Iraq", "Иран": "Iran", "Ирландия": "Ireland", "Исландия": "Iceland",
-  "Йемен": "Yemen", "Кабо-Верде": "Cape Verde", "Казахстан": "Kazakhstan", "Камбоджа": "Cambodia",
-  "Камерун": "Cameroon", "Канада": "Canada", "Катар": "Qatar", "Кения": "Kenya", "Кипр": "Cyprus",
-  "Киргизия": "Kyrgyzstan", "Кирибати": "Kiribati", "Китай": "China", "Колумбия": "Colombia",
-  "Коморы": "Comoros", "Конго": "Congo", "Коста-Рика": "Costa Rica", "Кот д’Ивуар": "Côte d'Ivoire",
-  "Куба": "Cuba", "Кувейт": "Kuwait", "Лаос": "Laos", "Латвия": "Latvia", "Либерия": "Liberia",
-  "Ливан": "Lebanon", "Ливия": "Libya", "Литва": "Lithuania", "Лихтенштейн": "Liechtenstein",
-  "Люксембург": "Luxembourg", "Маврикий": "Mauritius", "Мавритания": "Mauritania", "Мадагаскар": "Madagascar",
-  "Макао": "Macau", "Македония": "Macedonia", "Малави": "Malawi", "Малайзия": "Malaysia", "Мали": "Mali",
-  "Мальдивы": "Maldives", "Мальта": "Malta", "Марокко": "Morocco", "Мексика": "Mexico",
-  "Микронезия": "Micronesia", "Мозамбик": "Mozambique", "Молдова": "Moldova", "Монако": "Monaco",
-  "Монголия": "Mongolia", "Мьянма": "Myanmar", "Намибия": "Namibia", "Науру": "Nauru", "Непал": "Nepal",
-  "Нигер": "Niger", "Нигерия": "Nigeria", "Нидерландские Антилы": "Netherlands Antilles",
-  "Нидерланды": "Netherlands", "Никарагуа": "Nicaragua", "Новая Зеландия": "New Zealand",
-  "Норвегия": "Norway", "ОАЭ": "UAE", "Оман": "Oman", "Пакистан": "Pakistan", "Панама": "Panama",
-  "Папуа - Новая Гвинея": "Papua New Guinea", "Парагвай": "Paraguay", "Перу": "Peru",
-  "ПМР": "Transnistria", "Польша": "Poland", "Португалия": "Portugal", "Пуэрто-Рико": "Puerto Rico",
-  "Руанда": "Rwanda", "Румыния": "Romania", "Самоа": "Samoa", "Сан-Марино": "San Marino",
-  "Сан-Томе и Принсипи": "Sao Tome and Principe", "Саудовская Аравия": "Saudi Arabia",
-  "Северная Корея": "North Korea", "Сейшелы": "Seychelles", "Сенегал": "Senegal",
-  "Сент-Винсент и Гренадины": "Saint Vincent and the Grenadines", "Сент-Китс и Невис": "Saint Kitts and Nevis",
-  "Сент-Люсия": "Saint Lucia", "Сербия": "Serbia", "Сингапур": "Singapore", "Сирия": "Syria",
-  "Словакия": "Slovakia", "Словения": "Slovenia", "Соломоновы Острова": "Solomon Islands", "Сомали": "Somalia",
-  "СССР": "USSR", "Судан": "Sudan", "Суринам": "Suriname", "США": "USA", "Сьерра-Леоне": "Sierra Leone",
-  "Таджикистан": "Tajikistan", "Таиланд": "Thailand", "Тайвань": "Taiwan", "Танзания": "Tanzania",
-  "Того": "Togo", "Тонга": "Tonga", "Тринидад и Тобаго": "Trinidad and Tobago", "Тувалу": "Tuvalu",
-  "Тунис": "Tunisia", "Туркмения": "Turkmenistan", "Турция": "Turkey", "Уганда": "Uganda",
-  "Узбекистан": "Uzbekistan", "Уругвай": "Uruguay", "Фиджи": "Fiji", "Филиппины": "Philippines",
-  "Финляндия": "Finland", "Хорватия": "Croatia", "ЦАР": "Central African Republic", "Чад": "Chad",
-  "Черногория": "Montenegro", "Чехия": "Czech Republic", "Чили": "Chile", "Швейцария": "Switzerland",
-  "Швеция": "Sweden", "Шри-Ланка": "Sri Lanka", "Эквадор": "Ecuador",
-  "Экваториальная Гвинея": "Equatorial Guinea", "Эль-Сальвадор": "El Salvador", "Эритрея": "Eritrea",
-  "Эстония": "Estonia", "Эфиопия": "Ethiopia", "ЮАР": "South Africa", "Югославия": "Yugoslavia",
-  "Южная Корея": "South Korea", "Южная Осетия": "South Ossetia", "Ямайка": "Jamaica", "Япония": "Japan"
-};
+    // Common torrent-post template fields
+    "Год выпуска": "Release year",
+    "Дата выхода": "Release date",
+    "Жанр": "Genre",
+    "Разработчик": "Developer",
+    "Издатель": "Publisher",
+    "Издательство": "Publisher",
+    "Платформа": "Platform",
+    "Версия": "Version",
+    "Версия игры": "Game version",
+    "Тип издания": "Release type",
+    "Язык интерфейса": "Interface language",
+    "Язык озвучки": "Voice language",
+    "Язык субтитров": "Subtitle language",
+    "Субтитры": "Subtitles",
+    "Таблэтка": "Crack",
+    "Таблетка": "Crack",
+    "Лекарство": "Crack",
+    "Системные требования": "System requirements",
+    "Минимальные системные требования": "Minimum system requirements",
+    "Рекомендуемые системные требования": "Recommended system requirements",
+    "Минимальные": "Minimum",
+    "Рекомендуемые": "Recommended",
+    "Операционная система": "Operating system",
+    "Процессор": "Processor",
+    "Оперативная память": "RAM",
+    "Видеокарта": "Graphics card",
+    "Звуковая карта": "Sound card",
+    "Свободное место на жестком диске": "Free disk space",
+    "Свободное место на диске": "Free disk space",
+    "Место на диске": "Disk space",
+    "Описание": "Description",
+    "Особенности релиза": "Release features",
+    "Особенности репака": "Repack features",
+    "Особенности игры": "Game features",
+    "Установка": "Installation",
+    "Порядок установки": "Installation instructions",
+    "Установка и запуск": "Installation & launch",
+    "Скриншоты": "Screenshots",
+    "Скрытый текст": "Hidden text",
+    "Список изменений": "Changelog",
+    "Доп. информация": "Additional info",
+    "Дополнительная информация": "Additional info",
+    "Примечание": "Note",
+    "Регион": "Region",
+    "Прошивка": "Firmware",
+    "Код диска": "Disc ID",
+    "Работоспособность проверена": "Tested working",
+    "Мультиплеер": "Multiplayer",
+    "Режиссер": "Director",
+    "Режиссёр": "Director",
+    "В ролях": "Cast",
+    "Страна": "Country",
+    "Продолжительность": "Duration",
+    "Перевод": "Translation",
+    "Качество": "Quality",
+    "Формат": "Format",
+    "Видео": "Video",
+    "Аудио": "Audio",
+    "Исполнитель": "Artist",
+    "Альбом": "Album",
+    "Стиль": "Style",
+    "Битрейт": "Bitrate",
+    "Треклист": "Tracklist",
+    "Серия": "Series",
+    "Количество страниц": "Pages",
+    "Не требуется": "Not required",
+    "Присутствует": "Included",
+    "Вшита": "Built-in",
+    "Отсутствует": "None",
+    "Лицензия": "Official release",
+    "Пиратка": "Unofficial",
+    "Английский": "English",
+    "Русский": "Russian",
+    "Многоязычный": "Multilingual",
+  };
 
-  // =========================================================================
-  // GROUP_DICT — user group names on groupcp.php.
-  // =========================================================================
-  const GROUP_DICT = {
-  "Информация о членстве в группах": "Group membership information",
-  "Группы с закрытым членством": "Closed-membership groups",
-  "AVC-Видео": "AVC Video",
-  "RG Аудиокниги": "RG Audiobooks",
-  "RG Декламаторы": "RG Narrators",
-  "RG Документалисты": "RG Documentary makers",
-  "RG Зарубежные сериалы": "RG Foreign TV series",
-  "RG Консольщики": "RG Console releasers",
-  "RG Мультфильмы": "RG Cartoons",
-  "RG Полиглоты": "RG Polyglots",
-  "RG Русские сериалы": "RG Russian TV series",
-  "RG Торрент-Книги": "RG Torrent Books",
-  "VIP (Заслуженные)": "VIP (Distinguished)",
-  "VIP (Пользователь)": "VIP (User)",
-  "Артсовет": "Art Council",
-  "Доноры": "Donors",
-  "Заслуженные хранители": "Distinguished Keepers",
-  "Кандидаты в группу Хранители": "Keeper group candidates",
-  "Консультанты раздела \"Железа\"": "Hardware section consultants",
-  "Консультанты. Техпомощь": "Consultants. Tech support",
-  "Краудфандинг": "Crowdfunding",
-  "Лауреаты конкурсов": "Contest laureates",
-  "Лауреаты Музыкальных конкурсов": "Music contest laureates",
-  "Модераторы Alternative, Punk, Ind.": "Alternative, Punk, Ind. moderators",
-  "Модераторы Apple": "Apple moderators",
-  "Модераторы New Age, Relax, Meditative": "New Age, Relax, Meditative moderators",
-  "Модераторы Reggae, Ska, Dub": "Reggae, Ska, Dub moderators",
-  "Модераторы Авто и мото": "Auto & Moto moderators",
-  "Модераторы Азиатских Сериалов": "Asian TV Series moderators",
-  "Модераторы Аниме": "Anime moderators",
-  "Модераторы Арт-хауса": "Art House moderators",
-  "Модераторы Аудиокниг": "Audiobooks moderators",
-  "Модераторы блюза": "Blues moderators",
-  "Модераторы видео для консолей": "Console video moderators",
-  "Модераторы Видеоуроков": "Video tutorials moderators",
-  "Модераторы джаза": "Jazz moderators",
-  "Модераторы Документальных фильмов": "Documentaries moderators",
-  "Модераторы зарубежного металла": "Foreign metal moderators",
-  "Модераторы зарубежного рока": "Foreign rock moderators",
-  "Модераторы Зарубежных Сериалов": "Foreign TV Series moderators",
-  "Модераторы игр для Linux": "Linux games moderators",
-  "Модераторы игр для PC": "PC games moderators",
-  "Модераторы классической музыки": "Classical music moderators",
-  "Модераторы Клипартов, Футажей, Заготовок": "Clip art, Footage, Templates moderators",
-  "Модераторы Книг": "Books moderators",
-  "Модераторы Консолей": "Consoles moderators",
-  "Модераторы КПК": "PDA moderators",
-  "Модераторы Латинских Сериалов": "Latin American TV Series moderators",
-  "Модераторы Лейбл- и Сцен-паки. НСиР. AI": "Label & Scene packs, Unofficial compilations, AI moderators",
-  "Модераторы многоканальной музыки": "Multichannel music moderators",
-  "Модераторы музыкального видео": "Music video moderators",
-  "Модераторы музыкальных категорий": "Music categories moderators",
-  "Модераторы Мультфильмов": "Cartoons moderators",
-  "Модераторы Обучения иностранным языкам": "Foreign language learning moderators",
-  "Модераторы Общения": "Discussion moderators",
-  "Модераторы отечественного рока": "Domestic rock moderators",
-  "Модераторы популярной музыки": "Popular music moderators",
-  "Модераторы Программ": "Software moderators",
-  "Модераторы разделов оцифровок": "Digitization sections moderators",
-  "Модераторы Разного": "Miscellaneous moderators",
-  "Модераторы Русских Сериалов": "Russian TV Series moderators",
-  "Модераторы Рэп, Хип-Хоп, R'n'B": "Rap, Hip-Hop, R'n'B moderators",
-  "Модераторы саундтреков и караоке": "Soundtracks & karaoke moderators",
-  "Модераторы Спорта": "Sports moderators",
-  "Модераторы Фильмов": "Movies moderators",
-  "Модераторы Фольклора, Народной, Этники": "Folklore, Folk, Ethnic moderators",
-  "Модераторы шансона, авторской и военной": "Chanson, author's & military song moderators",
-  "Модераторы электронной музыки": "Electronic music moderators",
-  "Модераторы Юмора": "Humor moderators",
-  "Модераторы Юридического и Бизнес форумов": "Legal & Business forums moderators",
-  "Навечно в нашей памяти...": "Forever in our memory...",
-  "Организаторы Generation.torrent": "Generation.torrent organizers",
-  "Организаторы конкурсов": "Contest organizers",
-  "Победители конкурсов": "Contest winners",
-  "Победители конкурсов *": "Contest winners *",
-  "Победители музыкальных конкурсов": "Music contest winners",
-  "Победители спортивных конкурсов": "Sports contest winners",
-  "Победитель конкурса **": "Contest winner **",
-  "Победитель конкурса ***": "Contest winner ***",
-  "Помощники модераторов Apple": "Apple moderator assistants",
-  "Помощники модераторов аниме": "Anime moderator assistants",
-  "Помощники модераторов Док. фильмов": "Documentaries moderator assistants",
-  "Помощники модераторов ИнЯзов": "Foreign languages moderator assistants",
-  "Помощники модераторов Книг": "Books moderator assistants",
-  "Помощники модераторов Программ": "Software moderator assistants",
-  "Помощники Модераторов Сериалов": "TV Series moderator assistants",
-  "Помощники модераторов Спорта": "Sports moderator assistants",
-  "Помощники Модераторов Фильмов": "Movies moderator assistants",
-  "Призеры Спортивных конкурсов": "Sports contest prize winners",
-  "Редакторы новинок": "New releases editors",
-  "Редакторы раздела Заявки и координация": "Requests & Coordination section editors",
-  "Редакторы фильмографий": "Filmography editors",
-  "Редакторы шаблонов": "Template editors",
-  "Стажеры-модераторы": "Trainee moderators",
-  "Старожилы 1": "Old-timers 1",
-  "Старожилы 2": "Old-timers 2",
-  "Старожилы 3": "Old-timers 3",
-  "Старожилы 4": "Old-timers 4",
-  "Старожилы 5": "Old-timers 5",
-  "Старшие модераторы музыкальных категорий": "Senior music categories moderators",
-  "Техническая помощь": "Technical support",
-  "Техпомощь музыкальных категорий": "Music categories tech support",
-  "Техпомощь по \"железу\"": "Hardware tech support",
-  "Техпомощь раздела \"Кино, Видео и TV\"": "Movies, Video & TV section tech support",
-  "Фильмографы": "Filmographers",
-  "Флуд": "Flood",
-  "Хранители-кураторы": "Keeper curators"
-};
+  const UI_DICT_LOWER = Object.create(null);
+  for (const [k, v] of Object.entries(UI_DICT)) {
+    UI_DICT_LOWER[k.toLowerCase()] = v;
+  }
 
-  const DICT = Object.assign({}, UI_DICT, CATEGORY_DICT, EXTRA_DICT, TOPIC_DICT, PROFILE_DICT, GROUP_DICT);
-
-  // Prefixes for labels that are followed by dynamic data (counts, dates)
-  // in the SAME text node, e.g. "Результатов поиска: 500".
   const PREFIX_DICT = {
     "Результатов поиска:": "Search results:",
     "Страницы:": "Pages:",
-    "Непрочитанные - написанные после": "Unread - posted after",
-    "Срок хранения ЛС -": "PM retention period -",
-    "Выделено из:": "Split from:",
-    "Группе Хранители -": "Keepers group -",
-    "У нас снова День Рождения - нам": "It's our birthday again - we are",
-    "Максимальный вес:": "Maximum size:",
     "Скачан:": "Downloaded:",
     ".torrent скачан:": ".torrent downloaded:",
+    "Зарегистрирован:": "Registered:",
+    "Выделено из:": "Split from:",
+    "Максимальный вес:": "Maximum size:",
+    "Срок хранения ЛС -": "PM retention period -",
   };
 
-  // Russian 3-letter month abbreviations, used in dates like "23-Сен-26".
   const MONTH_DICT = {
     "Янв": "Jan", "Фев": "Feb", "Мар": "Mar", "Апр": "Apr",
     "Май": "May", "Июн": "Jun", "Июл": "Jul", "Авг": "Aug",
     "Сен": "Sep", "Окт": "Oct", "Ноя": "Nov", "Дек": "Dec",
   };
-  const DATE_RE = new RegExp(
-    "^(\\d{1,2}-)(" + Object.keys(MONTH_DICT).join("|") + ")((?:-\\d{2,4})?(?:\\s+\\d{1,2}:\\d{2})?(?:\\s+by)?)$"
-  );
 
-  // Russian relative-duration units ("1 год 2 месяца"), all declensions.
   const UNIT_BASE = {
     "секунда": "second", "секунды": "second", "секунд": "second",
     "минута": "minute", "минуты": "minute", "минут": "minute", "мин": "minute",
     "час": "hour", "часа": "hour", "часов": "hour",
-    "день": "day", "дня": "day", "дней": "day",
+    "день": "day", "дня": "day", "дней": "day", "дн": "day",
     "месяц": "month", "месяца": "month", "месяцев": "month",
     "год": "year", "года": "year", "лет": "year",
   };
-  // Lookahead instead of \b: \b treats Cyrillic letters as non-word
-  // characters in JS, so it does not fire correctly after them.
-  const UNIT_RE = new RegExp("(\\d+)\\s+(" + Object.keys(UNIT_BASE).join("|") + ")\\.?(?![а-яёА-ЯЁa-zA-Z])", "g");
 
-  const SKIP_SELECTOR = ".tLink, .torTopic, #topic-title, .postbody, .post_body, .msgtxt, .spoiler_text, .postLink, .topictitle";
-
-  // "43 раза" / "1 раз" -> "43 times" / "1 time"
+  const CYRILLIC_RE = /[а-яёА-ЯЁ]/;
+  const DATE_RE = new RegExp(
+    "^(\\d{1,2}-)(" + Object.keys(MONTH_DICT).join("|") + ")((?:-\\d{2,4})?(?:\\s+\\d{1,2}:\\d{2})?(?:\\s+by)?)$"
+  );
+  const INLINE_DATE_RE = new RegExp(
+    "(\\d{1,2}-)(" + Object.keys(MONTH_DICT).join("|") + ")(?=-\\d{2,4})", "g"
+  );
+  const UNIT_RE = new RegExp(
+    "(\\d+)\\s+(" + Object.keys(UNIT_BASE).join("|") + ")\\.?(?![а-яёА-ЯЁa-zA-Z])", "g"
+  );
   const TIMES_RE = /(\d+)\s+раз(?:а)?(?![а-яёА-ЯЁa-zA-Z])/g;
-  const INLINE_DATE_RE = new RegExp("(\\d{1,2}-)(" + Object.keys(MONTH_DICT).join("|") + ")(?=-\\d{2,4})", "g");
-  const AGO_RE =/(\s)назад(?![а-яёА-ЯЁa-zA-Z])/;
+  const AGO_RE = /(\s)назад(?![а-яёА-ЯЁa-zA-Z])/;
+
+  // =========================================================================
+  // PERSISTENT CACHE (localStorage)
+  // =========================================================================
+  let persistCache = Object.create(null);
+  try {
+    const raw = localStorage.getItem(CONFIG.cacheKey);
+    if (raw) persistCache = Object.assign(Object.create(null), JSON.parse(raw));
+  } catch { /* ignore */ }
+
+  const memCache = new Map();
+  let saveTimer = null;
+
+  function normalizeKey(str) {
+    return str.replace(/\[НГ\]/g, "[New Year]").replace(/\s+/g, " ").trim();
+  }
+
+  function cacheGet(normKey) {
+    if (memCache.has(normKey)) return memCache.get(normKey);
+    if (Object.prototype.hasOwnProperty.call(persistCache, normKey)) return persistCache[normKey];
+    return null;
+  }
+
+  function cacheSet(normKey, val) {
+    if (!val) return;
+    memCache.set(normKey, val);
+    if (normKey.length <= CONFIG.maxCacheStringLen) {
+      persistCache[normKey] = val;
+      if (!saveTimer) {
+        saveTimer = setTimeout(() => {
+          saveTimer = null;
+          try {
+            const keys = Object.keys(persistCache);
+            if (keys.length > CONFIG.maxCacheEntries) {
+              for (let i = 0; i < keys.length - CONFIG.maxCacheEntries; i++) {
+                delete persistCache[keys[i]];
+              }
+            }
+            localStorage.setItem(CONFIG.cacheKey, JSON.stringify(persistCache));
+          } catch { /* quota exceeded */ }
+        }, 800);
+      }
+    }
+  }
+
+  // =========================================================================
+  // LOCAL DICTIONARY, REGEX & CACHE LOOKUP
+  // =========================================================================
+  function dictLookup(str) {
+    if (Object.prototype.hasOwnProperty.call(UI_DICT, str)) return UI_DICT[str];
+    const lower = str.toLowerCase();
+    if (Object.prototype.hasOwnProperty.call(UI_DICT_LOWER, lower)) return UI_DICT_LOWER[lower];
+    if (str.endsWith(":")) {
+      const noColon = lower.slice(0, -1).trim();
+      if (Object.prototype.hasOwnProperty.call(UI_DICT_LOWER, noColon)) {
+        return UI_DICT_LOWER[noColon] + ":";
+      }
+    }
+    return null;
+  }
 
   function translateDuration(text) {
     let changed = false;
-    let result = text.replace(UNIT_RE, (full, num, word) => {
+    let res = text.replace(UNIT_RE, (full, num, word) => {
       const base = UNIT_BASE[word];
       const n = parseInt(num, 10);
-      // "1905 года" is a calendar year in a title, not a duration
       if (base === "year" && n > 150) return full;
       changed = true;
-      return num + " " + base + (n === 1 ? "" : "s");
+      return `${num} ${base}${n === 1 ? "" : "s"}`;
     });
-    result = result.replace(TIMES_RE, (_full, num) => {
+    res = res.replace(TIMES_RE, (_f, num) => {
       changed = true;
-      return num + (parseInt(num, 10) === 1 ? " time" : " times");
+      return `${num} ${parseInt(num, 10) === 1 ? "time" : "times"}`;
     });
     if (!changed) return null;
-    result = result.replace(AGO_RE, "$1ago");
-    // "(спустя 2 minutes)" -> "(2 minutes later)"
-    result = result.replace(/спустя\s+([^)]+)/, "$1 later");
-    // "(3 years ago, ред. 22-Июл-23 08:57)" -> "... edited 22-Jul-23 08:57)"
-    result = result.replace(/ред\.\s*/, "edited ");
-    return result.replace(INLINE_DATE_RE, (_m, d, mon) => d + MONTH_DICT[mon]);
+    res = res.replace(AGO_RE, "$1ago");
+    res = res.replace(/спустя\s+([^)]+)/, "$1 later");
+    res = res.replace(/ред\.\s*/, "edited ");
+    return res.replace(INLINE_DATE_RE, (_m, d, mon) => d + MONTH_DICT[mon]);
   }
 
-  function lookup(trimmed) {
-    if (DICT.hasOwnProperty(trimmed)) return DICT[trimmed];
+  function stripTreePrefix(str) {
+    const m = str.match(/^((?:\|?-|\|)\s+)(.+)$/);
+    return m ? { prefix: m[1], core: m[2] } : { prefix: "", core: str };
+  }
 
-    // Subforum options in selects: "|- Name" or "- Name"
-    const tree = trimmed.match(/^(\|?-)\s+(.+)$/);
-    if (tree) {
-      const inner = lookup(tree[2]);
-      if (inner !== null) return tree[1] + " " + inner;
+  function localLookup(trimmed) {
+    const direct = dictLookup(trimmed);
+    if (direct !== null) return direct;
+
+    const { prefix, core } = stripTreePrefix(trimmed);
+    if (prefix) {
+      const inner = localLookup(core);
+      if (inner !== null) return prefix + inner;
     }
 
-    // Long names are cut with ".." by the site; match them by prefix.
-    if (trimmed.endsWith("..") && trimmed.length >= 10) {
-      const head = trimmed.slice(0, -2);
-      const key = Object.keys(DICT).find((k) => k.startsWith(head) && k !== trimmed);
-      if (key) return DICT[key];
-    }
-    // Same for "Name..." in forum lists (longer minimum: usernames get cut too)
-    const ell = trimmed.match(/^(.{15,}?)(?:\.\.\.|…)$/);
-    if (ell) {
-      const key = Object.keys(DICT).find((k) => k.startsWith(ell[1]) && k.length > ell[1].length);
-      if (key) return DICT[key] + "...";
-    }
-
-    // Stats bar separators: "| Зарегистрирован:" / "|   .torrent скачан:"
-    const sep = trimmed.match(/^\|\s+(?=\S)/);
-    if (sep) {
-      const inner = lookup(trimmed.slice(sep[0].length));
-      if (inner !== null) return "| " + inner;
-    }
-
-    for (const prefix in PREFIX_DICT) {
-      if (trimmed.startsWith(prefix)) {
-        const rest = trimmed.slice(prefix.length);
-        return PREFIX_DICT[prefix] + (translateDuration(rest) || rest);
+    for (const [pRu, pEn] of Object.entries(PREFIX_DICT)) {
+      if (trimmed.startsWith(pRu)) {
+        const rest = trimmed.slice(pRu.length);
+        const dur = translateDuration(rest);
+        if (dur) return pEn + dur;
+        if (!CYRILLIC_RE.test(rest)) return pEn + rest;
       }
     }
 
-    const dateMatch = trimmed.match(DATE_RE);
-    if (dateMatch) {
-      return trimmed.replace(dateMatch[2], MONTH_DICT[dateMatch[2]]);
-    }
+    const dm = trimmed.match(DATE_RE);
+    if (dm) return trimmed.replace(dm[2], MONTH_DICT[dm[2]]);
 
-    const durationMatch = translateDuration(trimmed);
-    if (durationMatch !== null) return durationMatch;
+    const dur = translateDuration(trimmed);
+    if (dur !== null && !CYRILLIC_RE.test(dur)) return dur;
+
+    const norm = normalizeKey(core);
+    if (!CYRILLIC_RE.test(norm)) return prefix + norm;
+
+    const cached = cacheGet(norm);
+    if (cached !== null) return prefix + cached;
 
     return null;
   }
 
-  function translateTextNode(node) {
-    const raw = node.textContent;
-    const trimmed = raw.trim();
-    if (!trimmed) return;
-    const translated = lookup(trimmed);
-    if (translated === null) return;
-    const lead = raw.match(/^\s*/)[0];
-    const trail = raw.match(/\s*$/)[0];
-    const newText = lead + translated + trail;
-    if (newText !== raw) node.textContent = newText;
-  }
+  // =========================================================================
+  // PRIORITIZED REAL-TIME TRANSLATION QUEUE
+  // =========================================================================
+  let enabled = true;
 
-  function translateAttr(el, attr) {
-    const val = el.getAttribute(attr);
-    if (!val) return;
-    const trimmed = val.trim();
-    const translated = lookup(trimmed);
-    if (translated !== null && translated !== val) {
-      el.setAttribute(attr, translated);
+  const origTextMap = new WeakMap();
+  const origAttrMap = new WeakMap();
+
+  const highQueue = new Map();
+  const lowQueue = new Map();
+  let flushTimer = null;
+  let activeHigh = 0;
+  let activeLow = 0;
+
+  function enqueueRemote(text, callback, priority = "high") {
+    const norm = normalizeKey(text);
+    if (!CYRILLIC_RE.test(norm)) {
+      callback(norm);
+      return;
+    }
+    const cached = cacheGet(norm);
+    if (cached !== null) {
+      callback(cached);
+      return;
+    }
+
+    if (priority === "high" && lowQueue.has(norm)) {
+      const existing = lowQueue.get(norm);
+      lowQueue.delete(norm);
+      if (!highQueue.has(norm)) highQueue.set(norm, existing);
+      else existing.forEach((cb) => highQueue.get(norm).add(cb));
+    }
+
+    const target = priority === "high" ? highQueue : lowQueue;
+    if (!target.has(norm)) target.set(norm, new Set());
+    target.get(norm).add(callback);
+
+    if (!flushTimer) {
+      flushTimer = setTimeout(flushQueues, CONFIG.flushDelayMs);
     }
   }
 
-  function walk(root) {
+  function pullBatch(queue, maxItems, maxChars) {
+    const batch = [];
+    let chars = 0;
+    for (const [text, callbacks] of queue.entries()) {
+      if (batch.length > 0 && (batch.length >= maxItems || chars + text.length > maxChars)) {
+        break;
+      }
+      batch.push({ text, callbacks });
+      chars += text.length + 1;
+      queue.delete(text);
+    }
+    return batch;
+  }
+
+  function flushQueues() {
+    flushTimer = null;
+    if (!enabled) return;
+
+    while (activeHigh < CONFIG.highConcurrent && highQueue.size > 0) {
+      const batch = pullBatch(highQueue, CONFIG.highBatchMaxItems, CONFIG.highBatchMaxChars);
+      if (batch.length) dispatchBatch(batch, "high");
+    }
+
+    if (highQueue.size === 0 && activeHigh <= 1) {
+      while (activeLow < CONFIG.lowConcurrent && lowQueue.size > 0) {
+        const batch = pullBatch(lowQueue, CONFIG.lowBatchMaxItems, CONFIG.lowBatchMaxChars);
+        if (batch.length) dispatchBatch(batch, "low");
+      }
+    }
+  }
+
+  function requestTranslate(payload) {
+    return new Promise((resolve, reject) => {
+      GM_xmlhttpRequest({
+        method: "POST",
+        url: "https://translate.googleapis.com/translate_a/single?client=gtx&sl=ru&tl=en&dt=t",
+        headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8" },
+        data: "q=" + encodeURIComponent(payload),
+        onload(res) {
+          if (res.status !== 200) return reject(new Error("HTTP " + res.status));
+          try {
+            const data = JSON.parse(res.responseText);
+            resolve(data[0].map((seg) => seg[0]).join(""));
+          } catch (e) {
+            reject(e);
+          }
+        },
+        onerror: reject,
+        ontimeout: reject,
+      });
+    });
+  }
+
+  async function translateBatchItems(batch) {
+    const payload = batch.map((b) => b.text).join("\n");
+    const full = await requestTranslate(payload);
+    const lines = full.split("\n");
+
+    if (lines.length === batch.length) {
+      batch.forEach((item, i) => {
+        const tr = lines[i].trim();
+        if (!tr) return;
+        cacheSet(item.text, tr);
+        item.callbacks.forEach((cb) => cb(tr));
+      });
+    } else if (batch.length > 1) {
+      const mid = Math.ceil(batch.length / 2);
+      await translateBatchItems(batch.slice(0, mid));
+      await translateBatchItems(batch.slice(mid));
+    } else {
+      const tr = full.trim();
+      if (!tr) return;
+      cacheSet(batch[0].text, tr);
+      batch[0].callbacks.forEach((cb) => cb(tr));
+    }
+  }
+
+  async function dispatchBatch(batch, priority) {
+    if (priority === "high") activeHigh++;
+    else activeLow++;
+
+    try {
+      await translateBatchItems(batch);
+    } catch {
+      // Leave original text intact on transient network errors
+    } finally {
+      if (priority === "high") activeHigh--;
+      else activeLow--;
+
+      if ((highQueue.size > 0 || lowQueue.size > 0) && !flushTimer) {
+        flushTimer = setTimeout(flushQueues, priority === "high" ? 10 : 60);
+      }
+    }
+  }
+
+  // =========================================================================
+  // STREAMING DOM TRANSLATION
+  // =========================================================================
+  const NEVER_SELECTOR = [
+    "script", "style", "textarea", "code", "pre", ".c-body", "#rt-en-ui",
+    !CONFIG.translateUsernames ? ".u-name, .u-name-col, .nick, .nick-author, .poster_info .nick" : "",
+    !CONFIG.translatePosts ? ".postbody, .post_body, .msgtxt, .spoiler_text" : "",
+    !CONFIG.translateTitles ? ".tLink, .torTopic, #topic-title, .topictitle, .postLink" : "",
+  ].filter(Boolean).join(", ");
+
+  const selectOptionCounts = new WeakMap();
+  const observedElements = new WeakMap();
+
+  const io = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const el = entry.target;
+        io.unobserve(el);
+        const nodes = observedElements.get(el);
+        if (!nodes) continue;
+        observedElements.delete(el);
+        nodes.forEach((node) => scheduleNodeRemote(node, "high"));
+      }
+    },
+    { rootMargin: "600px 0px" }
+  );
+
+  function applyTextNode(node, origRaw, translatedCore) {
+    const lead = origRaw.match(/^\s*/)[0];
+    const trail = origRaw.match(/\s*$/)[0];
+    const next = lead + translatedCore + trail;
+    origTextMap.set(node, { orig: origRaw, translated: next });
+    if (enabled && node.nodeValue !== next) {
+      node.nodeValue = next;
+    }
+    if (node.parentElement && !node.parentElement.hasAttribute("translate")) {
+      node.parentElement.setAttribute("translate", "no");
+    }
+  }
+
+  function scheduleNodeRemote(node, priority) {
+    const rec = origTextMap.get(node);
+    const raw = rec ? rec.orig : node.nodeValue;
+    const trimmed = raw.trim();
+    if (!trimmed || !CYRILLIC_RE.test(trimmed)) return;
+
+    const { prefix, core } = stripTreePrefix(trimmed);
+    enqueueRemote(core, (tr) => applyTextNode(node, raw, prefix + tr), priority);
+  }
+
+  function processTextNode(node) {
+    const parent = node.parentElement;
+    if (!parent || parent.tagName === "TITLE" || parent.closest(NEVER_SELECTOR)) return;
+
+    const existing = origTextMap.get(node);
+    if (existing) {
+      if (enabled && node.nodeValue !== existing.translated) {
+        node.nodeValue = existing.translated;
+      }
+      return;
+    }
+
+    const raw = node.nodeValue;
+    const trimmed = raw.trim();
+    if (!trimmed || !CYRILLIC_RE.test(trimmed)) return;
+
+    const local = localLookup(trimmed);
+    if (local !== null) {
+      applyTextNode(node, raw, local);
+      return;
+    }
+
+    if (parent.tagName === "OPTION") {
+      const sel = parent.closest("select");
+      let idx = 0;
+      if (sel) {
+        idx = selectOptionCounts.get(sel) || 0;
+        selectOptionCounts.set(sel, idx + 1);
+      }
+      scheduleNodeRemote(node, idx < 25 ? "high" : "low");
+      return;
+    }
+
+    const inPost = parent.closest(".post_body, .postbody, .msgtxt");
+    if (!inPost) {
+      scheduleNodeRemote(node, "high");
+    } else {
+      const target = parent.closest("td, div, p, li") || parent;
+      if (!observedElements.has(target)) {
+        observedElements.set(target, []);
+        io.observe(target);
+      }
+      observedElements.get(target).push(node);
+    }
+  }
+
+  function processAttr(el, attr) {
+    if (!el.getAttribute || el.closest(NEVER_SELECTOR)) return;
+    const map = origAttrMap.get(el);
+    if (map && map.has(attr)) {
+      const rec = map.get(attr);
+      if (enabled && el.getAttribute(attr) !== rec.translated) {
+        el.setAttribute(attr, rec.translated);
+      }
+      return;
+    }
+
+    const val = el.getAttribute(attr);
+    if (!val || !CYRILLIC_RE.test(val)) return;
+    const trimmed = val.trim();
+
+    const apply = (tr) => {
+      if (!origAttrMap.has(el)) origAttrMap.set(el, new Map());
+      origAttrMap.get(el).set(attr, { orig: val, translated: tr });
+      if (enabled) el.setAttribute(attr, tr);
+    };
+
+    const local = localLookup(trimmed);
+    if (local !== null) apply(local);
+    else enqueueRemote(trimmed, apply, el.tagName === "OPTGROUP" ? "low" : "high");
+  }
+
+  function checkElementAttrs(el) {
+    if (el.hasAttribute("placeholder")) processAttr(el, "placeholder");
+    if (el.tagName === "INPUT" && (el.type === "submit" || el.type === "button")) processAttr(el, "value");
+    if (el.tagName === "OPTGROUP" && el.hasAttribute("label")) processAttr(el, "label");
+    if (el.hasAttribute("title")) processAttr(el, "title");
+  }
+
+  function walkElement(root) {
+    if (!root || !enabled) return;
+    if (root.nodeType === Node.TEXT_NODE) {
+      processTextNode(root);
+      return;
+    }
+    if (root.nodeType !== Node.ELEMENT_NODE) return;
+    if (root.closest && root.closest(NEVER_SELECTOR)) return;
+
+    checkElementAttrs(root);
+
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode(n) {
         const p = n.parentElement;
-        if (!p) return NodeFilter.FILTER_REJECT;
-        const tag = p.tagName;
-        if (tag === "SCRIPT" || tag === "STYLE" || tag === "TEXTAREA") {
-          return NodeFilter.FILTER_REJECT;
-        }
-        if (p.closest(SKIP_SELECTOR)) return NodeFilter.FILTER_REJECT;
+        if (!p || p.tagName === "TITLE" || p.closest(NEVER_SELECTOR)) return NodeFilter.FILTER_REJECT;
         return NodeFilter.FILTER_ACCEPT;
       },
     });
-    const nodes = [];
     let n;
-    while ((n = walker.nextNode())) nodes.push(n);
-    nodes.forEach(translateTextNode);
+    while ((n = walker.nextNode())) processTextNode(n);
 
-    root.querySelectorAll("input[placeholder]").forEach((el) => translateAttr(el, "placeholder"));
-    root.querySelectorAll('input[type="submit"], input[type="button"]').forEach((el) => translateAttr(el, "value"));
-    root.querySelectorAll("optgroup[label]").forEach((el) => translateAttr(el, "label"));
-    root.querySelectorAll("[title]").forEach((el) => translateAttr(el, "title"));
+    if (root.querySelectorAll) {
+      root.querySelectorAll("input[placeholder]").forEach((el) => processAttr(el, "placeholder"));
+      root.querySelectorAll('input[type="submit"], input[type="button"]').forEach((el) => processAttr(el, "value"));
+      root.querySelectorAll("optgroup[label]").forEach((el) => processAttr(el, "label"));
+      root.querySelectorAll("[title]").forEach((el) => processAttr(el, "title"));
+    }
   }
 
-  // "Name [стр. 1] :: Parent :: RuTracker.org" -> "Name [page 1] :: Parent :: RuTracker.org"
   function translateTitle() {
-    const parts = document.title.split(" :: ").map((part) => {
+    if (!document.title || !CYRILLIC_RE.test(document.title)) return;
+    const parts = document.title.split(" :: ");
+    const updated = [...parts];
+    parts.forEach((part, idx) => {
       const m = part.match(/^(.*?)\s*\[стр\.\s*(\d+)\]$/);
-      const name = m ? m[1] : part;
-      let tr = lookup(name.trim());
-      // The site cuts long parent names in titles; match them by prefix.
-      if (tr === null && name.length >= 8) {
-        const key = Object.keys(DICT).find((k) => k.startsWith(name));
-        if (key) tr = DICT[key];
+      const name = (m ? m[1] : part).trim();
+      const suffix = m ? ` [page ${m[2]}]` : "";
+      if (!CYRILLIC_RE.test(name)) {
+        updated[idx] = name + suffix;
+        return;
       }
-      if (tr === null && !m) return part;
-      return (tr === null ? name : tr) + (m ? " [page " + m[2] + "]" : "");
+      const local = localLookup(name);
+      if (local !== null) {
+        updated[idx] = local + suffix;
+      } else {
+        enqueueRemote(
+          name,
+          (tr) => {
+            updated[idx] = tr + suffix;
+            if (enabled) document.title = updated.join(" :: ");
+          },
+          "high"
+        );
+      }
     });
-    const next = parts.join(" :: ");
-    if (next !== document.title) document.title = next;
+    document.title = updated.join(" :: ");
   }
 
-  function run() {
-    walk(document.body);
+  // =========================================================================
+  // FLOATING FLAG TOGGLE + CACHE ICON
+  // =========================================================================
+  function updateToggleButton(btn) {
+    btn.innerHTML = enabled ? UK_FLAG_SVG : RU_FLAG_SVG;
+    btn.title = enabled
+      ? "English active — click to show original Russian"
+      : "Original Russian — click to translate to English";
+  }
+
+  function toggleLanguage() {
+    enabled = !enabled;
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    let n;
+    while ((n = walker.nextNode())) {
+      const rec = origTextMap.get(n);
+      if (rec) n.nodeValue = enabled ? rec.translated : rec.orig;
+    }
+    document.querySelectorAll("*").forEach((el) => {
+      const map = origAttrMap.get(el);
+      if (!map) return;
+      for (const [attr, rec] of map.entries()) {
+        el.setAttribute(attr, enabled ? rec.translated : rec.orig);
+      }
+    });
+    if (enabled) walkElement(document.body);
+    const btn = document.getElementById("rt-en-toggle");
+    if (btn) updateToggleButton(btn);
+  }
+
+  function mountControls() {
+    if (!document.body || document.getElementById("rt-en-ui")) return;
+
+    const style = document.createElement("style");
+    style.textContent = `
+      #rt-en-ui {
+        position: fixed; right: 12px; bottom: 12px; z-index: 99999;
+        display: flex; align-items: center; gap: 4px; padding: 4px;
+        background: rgba(24, 24, 24, 0.9); border: 1px solid #3a3a3a;
+        border-radius: 6px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+        opacity: 0.72; transition: opacity 0.15s ease;
+      }
+      #rt-en-ui:hover { opacity: 1; }
+      #rt-en-ui button {
+        display: flex; align-items: center; justify-content: center;
+        width: 28px; height: 24px; padding: 0; margin: 0;
+        background: transparent; color: #ccc; border: none;
+        border-radius: 4px; cursor: pointer; transition: background 0.12s, color 0.12s;
+      }
+      #rt-en-ui button:hover { background: #333; color: #fff; }
+      #rt-en-clear:hover { color: #ff6b6b !important; }
+    `;
+    (document.head || document.documentElement).appendChild(style);
+
+    const box = document.createElement("div");
+    box.id = "rt-en-ui";
+    box.setAttribute("translate", "no");
+
+    const toggle = document.createElement("button");
+    toggle.id = "rt-en-toggle";
+    updateToggleButton(toggle);
+    toggle.onclick = toggleLanguage;
+
+    const clear = document.createElement("button");
+    clear.id = "rt-en-clear";
+    clear.innerHTML = TRASH_ICON_SVG;
+    clear.onmouseenter = () => {
+      const count = Object.keys(persistCache).length;
+      clear.title = `Clear translation cache (${count.toLocaleString()} saved)`;
+    };
+    clear.onclick = () => {
+      localStorage.removeItem(CONFIG.cacheKey);
+      location.reload();
+    };
+
+    box.append(toggle, clear);
+    document.body.appendChild(box);
+  }
+
+  // =========================================================================
+  // STREAMING OBSERVER (attached immediately at document-start)
+  // =========================================================================
+  const observer = new MutationObserver((mutations) => {
+    if (!enabled) return;
+    for (const m of mutations) {
+      for (const node of m.addedNodes) {
+        if (node.nodeType === Node.ELEMENT_NODE && node.tagName === "TITLE") {
+          translateTitle();
+        } else {
+          walkElement(node);
+        }
+      }
+    }
+  });
+
+  observer.observe(document.documentElement, { childList: true, subtree: true });
+  walkElement(document.documentElement);
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => {
+      mountControls();
+      translateTitle();
+      walkElement(document.body);
+    });
+  } else {
+    mountControls();
     translateTitle();
   }
-
-  run();
-
-  let scheduled = false;
-  const observer = new MutationObserver(() => {
-    if (scheduled) return;
-    scheduled = true;
-    setTimeout(() => {
-      scheduled = false;
-      run();
-    }, 150);
-  });
-  observer.observe(document.body, { childList: true, subtree: true });
 })();
