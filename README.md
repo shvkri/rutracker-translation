@@ -14,7 +14,7 @@ Forked from [L-at-nnes/rutracker-traduction](https://github.com/L-at-nnes/rutrac
 - **Forum search and wishlist (`search.php`)** — search form, "Future downloads" list
 - **Private messages (`privmsg.php`) and editor (`posting.php`)** — folders, compose form, formatting toolbar
 - **Groups (`groupcp.php`)** — group names
-- Dates (`23-Сен` → `23-Sep`) and relative durations (`1 год 2 месяца` → `1 year 2 months`)
+- **Dates (`23-Сен` → `23-Sep`)** and relative durations (`1 год 2 месяца` → `1 year 2 months`)
 
 ## Install
 
